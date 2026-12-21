@@ -1,45 +1,59 @@
 import {
   CLASSES,
   DEFAULT_CONFIG,
+  DEFAULT_RAIL_CONFIG,
   PRESETS,
+  SIDE_LABELS,
+  STYLE_LABELS,
+  autoMapBones,
   buildProject,
-  busLeafPolygon,
+  buildRailProject,
   computeLayout,
   createUuids,
   fileBytes,
   fileText,
+  geometryBoneNames,
+  geometryStats,
   makeZip,
-  trainDoorLeaves,
+  parseGeoJsonText,
+  previewBoneTransforms,
+  railPreviewTransforms,
+  requiredBones,
 } from './studio.js';
+import { ModelRenderer3D } from './render3d.js';
 
-const $ = (selector) => document.querySelector(selector);
-const $$ = (selector) => [...document.querySelectorAll(selector)];
-
-const STYLE_LABELS = {
-  folding: 'Складные (folding)',
-  swinging: 'Планетарные (swinging)',
-  sliding: 'Сдвижные (sliding)',
-  plug: 'Прислонно-сдвижные (plug)',
-};
-const SIDE_LABELS = { right: 'Правый', left: 'Левый', both: 'Оба (рельсовый)' };
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
 
 const state = {
+  mode: 'vehicle',
   config: { ...DEFAULT_CONFIG },
+  railConfig: {
+    ...DEFAULT_RAIL_CONFIG,
+    coreLabel: DEFAULT_CONFIG.coreLabel,
+    coreMajor: DEFAULT_CONFIG.coreMajor,
+    coreMinor: DEFAULT_CONFIG.coreMinor,
+    corePatch: DEFAULT_CONFIG.corePatch,
+  },
   uuids: createUuids(),
   project: null,
+  uploadedModel: null,
+  uploadedTexture: null,
+  modelSeq: 0,
+  textureSeq: 0,
+  mapping: {},
   selectedPath: null,
   previewUrl: null,
+  anim: { mode: 'auto', phase: 'open', progress: 0, wait: 0, last: 0 },
+  articulation: 0,
+  railYaw: 0,
+  railPitch: 0,
+  refreshQueued: false,
   guideStep: 0,
   guideOpen: false,
-  anim: {
-    mode: 'auto',
-    phase: 'open',
-    progress: 0,
-    wait: 0,
-    last: 0,
-  },
-  lastRefresh: 0,
-  refreshQueued: false,
+  boneMapKey: '',
+  renderGeometryKey: '',
+  textureKey: '',
 };
 
 const GUIDE_STEPS = [
@@ -47,54 +61,55 @@ const GUIDE_STEPS = [
     tab: 'builder',
     target: null,
     title: 'Соберём готовый пак за 5 шагов',
-    html: `<p>Студия сама напишет <code>scripts/main.js</code>, сущности, модель-заготовку, текстуру, иконку и манифесты. Вам остаётся выбрать класс транспорта, размеры, коллизию и двери.</p>
-      <p>В конце скачаете готовый <code>.mcaddon</code> и сразу поставите его в Minecraft.</p>
-      <div class="guide-tip">Всё работает офлайн на телефоне и компьютере. В верхней панели кнопка «Гайд» всегда откроет эту инструкцию снова.</div>`,
+    html: `<p>Это ручной компилятор RailFlow: вы приносите свою <code>.geo.json</code> модель, настраиваете двери, хитбокс, гармошку или секции — и получаете готовые behavior pack и resource pack.</p>
+      <div class="guide-tip">Всё работает офлайн на телефоне и компьютере. Звуки и остальные ассеты авторы потом просто докидывают в пак. Вверху можно переключиться на режим «Рельсы / путь».</div>`,
   },
   {
     tab: 'builder',
-    target: '#cardVehicle',
-    title: '1. Класс, имя и ID',
-    html: `<p>Нажмите пресет <b>Автобус / Троллейбус / Трамвай / Поезд</b> или выберите класс вручную — подставятся разумные габариты и физика.</p>
+    target: '#cardModel',
+    title: '1. Загрузите модель и проверьте кости',
+    html: `<p>Нажмите <b>«Модель Bedrock (.geo.json)»</b> и выберите свою модель (можно сразу и текстуру <code>.png</code>). Габариты подставятся из её bounding box.</p>
+      <p>В блоке <b>«Кости анимации модели»</b> студия сама найдёт кости по именам <code>door_rN_a/b</code>, <code>wheel_fl/fr/bl/br</code>, <code>pole_l/r</code>, <code>articulation</code>. Если в вашей модели имена другие — выберите нужные кости в выпадающих списках.</p>
+      <div class="guide-tip">Без загрузки модели студия сделает автоматическую заготовку — удобно, чтобы сначала проверить пак в игре.</div>`,
+  },
+  {
+    tab: 'builder',
+    target: '#cardDoors',
+    title: '2. Конфигурация дверей',
+    html: `<p>Двери задаются строкой: <code>1-2-1</code> — один проём спереди, два в середине, один сзади (как у LiAZ 4292). Для ширмовых: <code>2+2-2+2</code> — два проёма, в каждом четыре ширмы (2 левые + 2 правые).</p>
       <ul>
-        <li><b>Имя транспорта</b> — то, что вы увидите в меню выпуска.</li>
-        <li><b>ID</b> — уникальный <code>namespace:name</code> строчными латинскими буквами, например <code>mypack:mybus</code>.</li>
-        <li>Цвета кузова и дверей сразу попадут в текстуру и иконку пака.</li>
+        <li><b>Тире</b> разделяет дверные проёмы.</li>
+        <li><b>Плюс</b> разделяет стороны проёма; <code>1+1</code> — две ширмы, <code>2+2</code> — четыре.</li>
+        <li>Ниже выберите стиль (планетарные, ширмовые, сдвижные, plug), борт и ширину проёма.</li>
       </ul>`,
-  },
-  {
-    tab: 'builder',
-    target: '#cardCollision',
-    title: '2. Габариты и коллизия',
-    html: `<p>Введите реальную длину, ширину и высоту в блоках (1 блок = 1 метр).</p>
-      <p>Ниже — <b>хитбокс Minecraft</b>: <code>collision_box</code> задаёт ширину и высоту, а его след всегда квадратный. Кнопка <b>«= габаритам»</b> подставит ширину и высоту модели.</p>
-      <div class="guide-tip">Красный пунктир в превью — это хитбокс. Длина для физики RailFlow берётся из габаритов отдельно.</div>`,
   },
   {
     tab: 'preview',
     target: '#cardPreview',
-    title: '3. Двери и превью',
-    html: `<p>В разделе «Двери» выберите количество, стиль (<code>folding</code>, <code>swinging</code>, <code>sliding</code>, <code>plug</code>) и борт. Превью справа повторяет формулы общей анимации RailFlow Core.</p>
+    title: '3. 3D-превью: анимации, гармошка и рельсы',
+    html: `<p>Справа крутится ваша модель: двери, колёса и штанги анимируются по тем же формулам, что уйдут в пак. Потяните модель мышью/пальцем, чтобы осмотреть её, колесо/щипок — масштаб.</p>
       <ul>
-        <li>Нажмите <b>Пауза</b>, чтобы остановить автоматическое открытие/закрытие.</li>
-        <li><b>Открыть</b> / <b>Закрыть</b> или ползунок показывают любой момент анимации.</li>
-        <li>Ниже — вид спереди: габарит модели и хитбокс.</li>
-        <li>У троллейбуса появится блок «Штанги», у автобуса — общий звук LiAZ из Core.</li>
+        <li><b>Пауза / Открыть / Закрыть</b> и ползунок — проверить анимацию дверей.</li>
+        <li>Для сочленённого автобуса появится ползунок <b>«Гармошка»</b>.</li>
+        <li>В режиме <b>«Рельсы / путь»</b> ползунки <b>«Поворот» и «Наклон»</b> гнут цепь звеньев, а столбы и провода КС едут вместе с ней.</li>
       </ul>`,
   },
   {
     tab: 'files',
     target: '#cardFiles',
-    title: '4. Готовый пак и установка',
-    html: `<p>Справа собраны все файлы: манифесты BP/RP, сущности, геометрия, текстура, иконка, <code>readme.txt</code> и готовый <code>scripts/main.js</code>. Любой файл можно посмотреть, скопировать или скачать отдельно.</p>
+    title: '4. Готовый BP + RP',
+    html: `<p>Справа собраны все файлы пака: манифесты, сущности, модель, анимации, текстура, иконка, <code>readme.txt</code> и готовый <code>scripts/main.js</code>.</p>
       <ol>
         <li>Нажмите <b>«Скачать .mcaddon»</b>.</li>
-        <li>Включите в мире <b>RailFlow Core</b> и скачанный пак (и behavior, и resource).</li>
-        <li>Вызовите <code>/function rf_spawn</code> и выберите транспорт или проверьте через <code>/function test_ground</code>.</li>
+        <li>Включите в мире <b>RailFlow Core</b> и скачанный пак (behavior + resource).</li>
+        <li>Выберите транспорт через <code>/function rf_spawn</code> или проверьте <code>test_ground</code>; свой путь появится в списке вида пути.</li>
       </ol>
-      <div class="guide-tip">Если игра не видит переустановленный пак — нажмите «Новые UUID» и скачайте архив заново. Модель-заготовку потом можно заменить своей, сохранив ID и имена костей.</div>`,
+      <div class="guide-tip">Если игра не видит переустановленный пак — нажмите «Новые UUID» и скачайте архив заново.</div>`,
   },
 ];
+
+const renderer = new ModelRenderer3D($('#view3d'));
+if (!renderer.ok) $('#webglFallback').hidden = false;
 
 function toast(message) {
   const el = $('#toast');
@@ -104,25 +119,36 @@ function toast(message) {
   toast.timer = setTimeout(() => el.classList.remove('show'), 2300);
 }
 
-function isBinaryCheckbox(el) {
-  return el.type === 'checkbox';
+function numRound(v, d = 2) {
+  const k = 10 ** d;
+  return Math.round(v * k) / k;
 }
 
-function setInputValue(field, value) {
-  for (const el of $$(`[data-field="${field}"]`)) {
-    if (isBinaryCheckbox(el)) el.checked = Boolean(value);
+function isCheckbox(el) { return el.type === 'checkbox'; }
+
+function setFieldValue(attr, field, value) {
+  for (const el of $$(`[${attr}="${field}"]`)) {
+    if (isCheckbox(el)) el.checked = Boolean(value);
     else el.value = value ?? '';
   }
 }
 
-function applyConfigToInputs() {
+function applyVehicleConfigToInputs() {
   const seen = new Set();
   for (const el of $$('[data-field]')) {
     const key = el.dataset.field;
-    if (!seen.has(key)) {
-      setInputValue(key, state.config[key]);
-      seen.add(key);
-    }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    setFieldValue('data-field', key, state.config[key]);
+  }
+}
+function applyRailConfigToInputs() {
+  const seen = new Set();
+  for (const el of $$('[data-rail-field]')) {
+    const key = el.dataset.railField;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    setFieldValue('data-rail-field', key, state.railConfig[key]);
   }
 }
 
@@ -131,40 +157,24 @@ function syncClassUI() {
   const meta = CLASSES[cls];
   const styleSel = $('[data-field="doorStyle"]');
   const sideSel = $('[data-field="doorSide"]');
-  const style = meta.doorStyles.includes(state.config.doorStyle)
-    ? state.config.doorStyle
-    : meta.doorStyles[0];
+  const style = meta.doorStyles.includes(state.config.doorStyle) ? state.config.doorStyle : meta.doorStyles[0];
   state.config.doorStyle = style;
-  styleSel.innerHTML = meta.doorStyles
-    .map((s) => `<option value="${s}">${STYLE_LABELS[s]}</option>`)
-    .join('');
+  styleSel.innerHTML = meta.doorStyles.map((s) => `<option value="${s}">${STYLE_LABELS[s]}</option>`).join('');
   styleSel.value = style;
-
-  const side = meta.doorSides.includes(state.config.doorSide)
-    ? state.config.doorSide
-    : meta.doorSides[0];
+  const side = meta.doorSides.includes(state.config.doorSide) ? state.config.doorSide : meta.doorSides[0];
   state.config.doorSide = side;
-  sideSel.innerHTML = meta.doorSides
-    .map((s) => `<option value="${s}">${SIDE_LABELS[s]}</option>`)
-    .join('');
+  sideSel.innerHTML = meta.doorSides.map((s) => `<option value="${s}">${SIDE_LABELS[s]}</option>`).join('');
   sideSel.value = side;
-
-  const countEl = $('[data-field="doorCount"]');
-  countEl.max = String(meta.road ? 6 : 4);
-  if (!meta.road && state.config.soundsMode === 'liaz_core') state.config.soundsMode = 'none';
-  if (meta.trolley || !meta.road) state.config.soundsMode = 'none';
-
   for (const el of $$('[data-classes]')) {
-    const classes = el.dataset.classes.split(/\s+/);
-    const visible = classes.includes(cls);
-    el.hidden = !visible;
+    el.hidden = !el.dataset.classes.split(/\s+/).includes(cls);
   }
-
-  const color = /^#[0-9a-f]{6}$/i.test(state.config.accentColor)
-    ? state.config.accentColor
-    : '#f2c14e';
-  $('#legendDoor').style.background = color;
-  $('#coreBadge').textContent = `Core ${state.config.coreLabel || `${state.config.coreMajor}.${state.config.coreMinor}.${state.config.corePatch}`}`;
+  for (const el of $$('[data-styles]')) {
+    el.hidden = !el.dataset.styles.split(/\s+/).includes(state.config.doorStyle);
+  }
+  const accent = /^#[0-9a-f]{6}$/i.test(state.config.accentColor) ? state.config.accentColor : '#f2c14e';
+  $('#legendDoor').style.background = accent;
+  const activeCfg = state.mode === 'rail' ? state.railConfig : state.config;
+  $('#coreBadge').textContent = `Core ${activeCfg.coreLabel || `${activeCfg.coreMajor}.${activeCfg.coreMinor}.${activeCfg.corePatch}`}`;
 }
 
 function formatBytes(bytes) {
@@ -177,11 +187,9 @@ function renderStatus(project) {
   const box = $('#statusBox');
   box.innerHTML = '';
   const items = [];
-  for (const error of project.errors) items.push({ kind: 'error', text: error });
-  for (const warning of project.warnings) items.push({ kind: 'warn', text: warning });
-  if (items.length === 0) {
-    items.push({ kind: 'ok', text: 'Проверки пройдены: пак можно скачивать и импортировать в Minecraft.' });
-  }
+  for (const e of project.errors) items.push({ kind: 'error', text: e });
+  for (const w of project.warnings) items.push({ kind: 'warn', text: w });
+  if (items.length === 0) items.push({ kind: 'ok', text: 'Проверки пройдены: пак можно скачивать и импортировать в Minecraft.' });
   for (const item of items) {
     const div = document.createElement('div');
     div.className = `status-item ${item.kind}`;
@@ -192,11 +200,9 @@ function renderStatus(project) {
   for (const id of ['#downloadZip', '#downloadZipTop']) {
     const btn = $(id);
     btn.disabled = blocked;
-    btn.title = blocked ? 'Сначала исправьте ошибки в параметрах' : '';
+    btn.title = blocked ? 'Сначала исправьте ошибки' : '';
   }
-  $('#zipName').textContent = blocked
-    ? 'Скачивание недоступно, пока есть ошибки.'
-    : `Архив: ${project.zipName} (BP + RP внутри, формат .mcaddon)`;
+  $('#zipName').textContent = blocked ? 'Скачивание недоступно, пока есть ошибки.' : `Архив: ${project.zipName} (BP + RP внутри, .mcaddon)`;
   $('#fileCount').textContent = `${project.files.length} файлов`;
 }
 
@@ -241,11 +247,10 @@ function renderSelectedFile(project) {
   $('#selectedPath').textContent = file.path;
   if (file.kind === 'binary') {
     const bytes = fileBytes(file);
-    const blob = new Blob([bytes], { type: 'image/png' });
-    state.previewUrl = URL.createObjectURL(blob);
+    state.previewUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
     img.src = state.previewUrl;
     img.hidden = false;
-    pre.textContent = `PNG-изображение, ${bytes.length} байт (${formatBytes(bytes.length)}).\nСкачайте файл или посмотрите превью выше.`;
+    pre.textContent = `PNG-изображение, ${bytes.length} байт (${formatBytes(bytes.length)}).`;
     copy.disabled = true;
   } else {
     img.hidden = true;
@@ -256,44 +261,165 @@ function renderSelectedFile(project) {
 }
 
 function renderStats(project) {
+  if (project.mode === 'rail') {
+    const c = project.config;
+    const bones = project.geometryStats?.bones ?? 0;
+    $('#stats').innerHTML = [
+      ['режим', 'вид пути'],
+      ['стиль', c.railStyle === 'tram' ? 'трамвайный' : 'ж/д'],
+      ['звеньев', `${c.links} × ${c.linkLength} бл.`],
+      ['КС', c.catenary ? 'есть' : 'нет'],
+      ['столбы', c.poles],
+      ['кость/куб', `${bones} / ${project.geometryStats?.cubes ?? 0}`],
+      ['ID', c.id],
+    ].map(([k, v]) => `<span>${k}: <b>${escapeHtml(String(v))}</b></span>`).join('');
+    return;
+  }
   const cfg = project.config;
   const meta = CLASSES[cfg.vehicleClass];
   const items = [
     ['класс', meta.label],
+    ['модель', project.modelUploaded ? 'загруженная' : 'заготовка'],
     ['габарит', `${cfg.length} × ${cfg.width} × ${cfg.height} бл.`],
     ['хитбокс', `${cfg.collisionWidth} × ${cfg.collisionHeight} бл.`],
-    ['двери', `${cfg.doorCount} · ${cfg.doorStyle}`],
+    ['двери', `${cfg.doorConfig} · ${cfg.doorStyle}`],
     ['тики', `${cfg.openTicks} / ${cfg.closeTicks}`],
     ['скорость', `${cfg.maxSpeedKmh} км/ч`],
-    [cfg.standIn ? 'проезд' : 'места', cfg.standIn ? 'стоя (walk-in)' : 'сидя (rideable)'],
-    ['ID', cfg.id],
+    [cfg.standIn ? 'проезд' : 'места', cfg.standIn ? 'стоя' : 'сидя'],
   ];
+  if (cfg.articulated) items.push(['гармошка', 'сочленённый']);
   if (meta.trolley) items.push(['штанги', `reach ${cfg.trolleyReach} · КС ${cfg.wireHeight}`]);
-  if (!meta.road) items.push(['состав', `${cfg.cars} ваг.`]);
-  $('#stats').innerHTML = items
-    .map(([k, v]) => `<span>${k}: <b>${escapeHtml(String(v))}</b></span>`)
-    .join('');
+  if (!meta.road) items.push(['секции', cfg.sections]);
+  items.push(['ID', cfg.id]);
+  $('#stats').innerHTML = items.map(([k, v]) => `<span>${k}: <b>${escapeHtml(String(v))}</b></span>`).join('');
 }
 
 function escapeHtml(text) {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+}
+
+function renderBoneMap(project) {
+  const box = $('#boneMap');
+  if (!project || project.mode === 'rail') {
+    box.innerHTML = '';
+    return;
+  }
+  const boneNames = geometryBoneNames(project.geometry);
+  const key = boneNames.join('|') + '::' + project.requiredBones.map((r) => r.logical + ':' + (project.mapping[r.logical] || '')).join('|');
+  if (key === state.boneMapKey) return;
+  state.boneMapKey = key;
+  box.innerHTML = '';
+  if (!state.uploadedModel) {
+    const p = document.createElement('div');
+    p.className = 'bone-map-empty';
+    p.textContent = 'Используется автоматическая заготовка — все кости уже на месте. Загрузите .geo.json, чтобы сопоставить свои кости.';
+    box.appendChild(p);
+  }
+  const groups = new Map();
+  for (const req of project.requiredBones) {
+    if (!groups.has(req.group)) groups.set(req.group, []);
+    groups.get(req.group).push(req);
+  }
+  for (const [group, rows] of groups) {
+    const heading = document.createElement('div');
+    heading.className = 'bone-group';
+    heading.textContent = group;
+    box.appendChild(heading);
+    for (const row of rows) {
+      const wrap = document.createElement('div');
+      const mapped = project.mapping[row.logical] || '';
+      wrap.className = `bone-row${!mapped && !row.optional ? ' missing' : ''}`;
+      const label = document.createElement('label');
+      label.textContent = row.label;
+      label.title = row.logical;
+      const select = document.createElement('select');
+      const empty = document.createElement('option');
+      empty.value = '';
+      empty.textContent = row.optional ? '— не двигать —' : '— не сопоставлена —';
+      select.appendChild(empty);
+      for (const name of boneNames) {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        select.appendChild(opt);
+      }
+      select.value = mapped;
+      if (select.value !== mapped) select.value = '';
+      select.addEventListener('change', () => {
+        state.mapping[row.logical] = select.value;
+        refresh();
+      });
+      wrap.appendChild(label);
+      wrap.appendChild(select);
+      box.appendChild(wrap);
+    }
+  }
+}
+
+function setRendererTexture(bytes, key) {
+  if (!renderer.ok || key === state.textureKey) return;
+  state.textureKey = key;
+  renderer.setTextureBytes(bytes).catch(() => {});
+}
+
+function updateRendererForProject(project) {
+  if (!renderer.ok) return;
+  if (project.mode === 'rail') {
+    const c = project.config;
+    const key = `rail:${c.railStyle}:${c.linkLength}:${c.links}:${c.catenary}:${c.poles}`;
+    renderer.setGeometry(project.geometry, key);
+    renderer.setCollisionBox(null);
+    const tex = project.files.find((f) => f.kind === 'binary' && f.rel.includes('textures/entity/'));
+    if (tex) setRendererTexture(fileBytes(tex), `rail:${project.folder}:${c.railStyle}`);
+    return;
+  }
+  const cfg = project.config;
+  const key = project.modelUploaded
+    ? `upload:${state.uploadedModel.id}`
+    : `placeholder:${cfg.vehicleClass}:${cfg.doorStyle}:${cfg.doorConfig}:${cfg.aperture}:${cfg.fold}:${cfg.length}:${cfg.width}:${cfg.height}:${cfg.floorHeight}:${cfg.wheelbase}:${cfg.trackWidth}:${cfg.wheelRadius}:${cfg.articulated}:${cfg.trolleyReach}:${cfg.height}`;
+  renderer.setGeometry(project.geometry, key);
+  renderer.setCollisionBox(cfg.collisionWidth, cfg.collisionHeight);
+  const tex = project.files.find((f) => f.kind === 'binary' && f.rel.includes('textures/entity/'));
+  const texKey = state.uploadedTexture ? `upload:${state.uploadedTexture.id}` : `gen:${cfg.bodyColor}:${cfg.accentColor}`;
+  if (tex) setRendererTexture(fileBytes(tex), texKey);
 }
 
 function refresh() {
   syncClassUI();
-  const project = buildProject(state.config, state.uuids);
-  state.project = project;
-  renderStatus(project);
-  renderStats(project);
-  renderFileList(project);
-  renderSelectedFile(project);
-  drawPreview(project, state.anim.progress);
-  const ticks = $('#animTicks');
-  ticks.textContent = `открытие ${project.config.openTicks} тик · закрытие ${project.config.closeTicks} тик`;
+  if (state.mode === 'rail') {
+    const project = buildRailProject(state.railConfig, state.uuids);
+    state.project = project;
+    renderStatus(project);
+    renderFileList(project);
+    renderSelectedFile(project);
+    renderStats(project);
+    $('#boneMap').innerHTML = '';
+    $('#frontWrap').hidden = true;
+    $('#previewTitle').textContent = '3D-превью рельсов';
+    $('#animReadout').textContent = `${state.railYaw}° / ${state.railPitch}°`;
+    $('#animTicks').textContent = `звено ${project.config.linkLength} бл. · ${project.config.links} звеньев`;
+    updateRendererForProject(project);
+  } else {
+    const project = buildProject(state.config, state.uuids, {
+      modelGeometry: state.uploadedModel?.geometry,
+      modelTexture: state.uploadedTexture?.bytes,
+      mapping: state.mapping,
+    });
+    state.project = project;
+    state.mapping = { ...project.mapping };
+    renderStatus(project);
+    renderFileList(project);
+    renderSelectedFile(project);
+    renderStats(project);
+    renderBoneMap(project);
+    $('#frontWrap').hidden = false;
+    $('#previewTitle').textContent = project.config.articulated ? '3D-превью · гармошка и двери' : '3D-превью модели и дверей';
+    if (!project.animationFiles.wheels) $('#animReadout').textContent = `${Math.round(state.anim.progress * 100)}%`;
+    $('#animTicks').textContent = `открытие ${project.config.openTicks} тик · закрытие ${project.config.closeTicks} тик`;
+    updateRendererForProject(project);
+    drawFront(project.config, project.layout);
+  }
+  $('#articulationControls').hidden = !(state.mode === 'vehicle' && state.project?.config?.articulated);
 }
 
 function scheduleRefresh() {
@@ -306,303 +432,59 @@ function scheduleRefresh() {
 }
 
 // ---------------------------------------------------------------------------
-// Canvas previews
+// 2D front collision canvas
 // ---------------------------------------------------------------------------
 
-function setupCanvas(canvas) {
+function setup2d(canvas) {
   const ctx = canvas.getContext('2d');
   const w = canvas.width;
   const h = canvas.height;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const gradient = ctx.createLinearGradient(0, 0, w, h);
-  gradient.addColorStop(0, '#0c151e');
-  gradient.addColorStop(1, '#0a1118');
-  ctx.fillStyle = gradient;
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, '#0c151e');
+  g.addColorStop(1, '#0a1118');
+  ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
   ctx.strokeStyle = 'rgba(88, 214, 194, 0.055)';
-  ctx.lineWidth = 1;
-  for (let x = 0; x < w; x += 32) {
-    ctx.beginPath();
-    ctx.moveTo(x + 0.5, 0);
-    ctx.lineTo(x + 0.5, h);
-    ctx.stroke();
-  }
-  for (let y = 0; y < h; y += 32) {
-    ctx.beginPath();
-    ctx.moveTo(0, y + 0.5);
-    ctx.lineTo(w, y + 0.5);
-    ctx.stroke();
-  }
+  for (let x = 0; x < w; x += 32) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, h); ctx.stroke(); }
+  for (let y = 0; y < h; y += 32) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(w, y + 0.5); ctx.stroke(); }
   return ctx;
-}
-
-function drawPreview(project, progress) {
-  if (!project) return;
-  const cfg = project.config;
-  const layout = computeLayout(cfg);
-  drawTop(cfg, layout, progress);
-  drawFront(cfg, layout);
-  $('#animReadout').textContent = `${Math.round(progress * 100)}%`;
-}
-
-function fillRoundedRect(ctx, x, y, w, h, r) {
-  const radius = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.lineTo(x + w - radius, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
-  ctx.lineTo(x + w, y + h - radius);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
-  ctx.lineTo(x + radius, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
-  ctx.lineTo(x, y + radius);
-  ctx.quadraticCurveTo(x, y, x + radius, y);
-  ctx.closePath();
-}
-
-function drawTop(cfg, layout, open) {
-  const canvas = $('#topCanvas');
-  const ctx = setupCanvas(canvas);
-  const W = canvas.width;
-  const H = canvas.height;
-  const meta = layout.meta;
-  const bodyColor = cfg.bodyColor;
-  const accent = cfg.accentColor;
-
-  const halfX = Math.max(
-    cfg.width / 2 + 0.45,
-    meta.trolley ? cfg.wireSpacing / 2 + 0.5 : 0,
-  );
-  const minZ = -cfg.length / 2 - 0.5;
-  let maxZ = cfg.length / 2 + 0.5;
-  if (meta.trolley) maxZ = Math.max(maxZ, cfg.trolleyReach + 0.5);
-  const centerZ = (minZ + maxZ) / 2;
-  const zSpan = maxZ - minZ;
-  const scale = Math.min((W - 86) / (halfX * 2), (H - 112) / zSpan);
-  const cx = W / 2;
-  const cy = H / 2 + 10;
-  const map = (x, z) => [cx - x * scale, cy + (z - centerZ) * scale];
-
-  ctx.save();
-  ctx.fillStyle = 'rgba(232, 241, 250, 0.82)';
-  ctx.font = '600 12px ui-monospace, Menlo, monospace';
-  ctx.fillText('ВИД СВЕРХУ · ПЕРЕД СВЕРХУ', 16, 24);
-  ctx.fillStyle = 'rgba(147, 169, 190, 0.9)';
-  ctx.font = '11px ui-monospace, Menlo, monospace';
-  ctx.fillText(`двери ${cfg.doorCount} · ${cfg.doorStyle} · открытие ${Math.round(open * 100)}%`, 16, 41);
-
-  // Trolley contact wires behind the bus.
-  if (meta.trolley) {
-    ctx.strokeStyle = 'rgba(143, 183, 216, 0.75)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([7, 5]);
-    for (const side of [-1, 1]) {
-      const x = side * cfg.wireSpacing / 2;
-      const a = map(x, minZ);
-      const b = map(x, maxZ);
-      ctx.beginPath();
-      ctx.moveTo(a[0], a[1]);
-      ctx.lineTo(b[0], b[1]);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
-  }
-
-  // Body rectangle.
-  const bodyCorners = [
-    [-cfg.width / 2, -cfg.length / 2],
-    [cfg.width / 2, -cfg.length / 2],
-    [cfg.width / 2, cfg.length / 2],
-    [-cfg.width / 2, cfg.length / 2],
-  ].map(([x, z]) => map(x, z));
-  ctx.beginPath();
-  ctx.moveTo(bodyCorners[0][0], bodyCorners[0][1]);
-  for (let i = 1; i < bodyCorners.length; i++) ctx.lineTo(bodyCorners[i][0], bodyCorners[i][1]);
-  ctx.closePath();
-  ctx.fillStyle = bodyColor;
-  ctx.globalAlpha = 0.92;
-  ctx.fill();
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = '#dce8f4';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // Roof highlight / front marker.
-  const front = map(0, -cfg.length / 2 + 0.45);
-  ctx.fillStyle = 'rgba(232, 241, 250, 0.55)';
-  ctx.beginPath();
-  ctx.arc(front[0], front[1], 3, 0, Math.PI * 2);
-  ctx.fill();
-  const frontLabel = map(0, -cfg.length / 2 - 0.2);
-  ctx.fillStyle = 'rgba(147, 169, 190, 0.95)';
-  ctx.font = '600 10px ui-monospace, Menlo, monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('ПЕРЕД', frontLabel[0], Math.max(58, frontLabel[1]));
-
-  // Wheels / bogies.
-  ctx.fillStyle = '#151c24';
-  ctx.strokeStyle = '#526170';
-  ctx.lineWidth = 1;
-  if (meta.road) {
-    for (const xSign of [-1, 1]) {
-      for (const zSign of [-1, 1]) {
-        const x = xSign * cfg.trackWidth / 2;
-        const z = zSign * cfg.wheelbase / 2;
-        const p0 = map(x - 0.16, z - 0.52);
-        const p1 = map(x + 0.16, z + 0.52);
-        const rx = Math.min(p0[0], p1[0]);
-        const ry = Math.min(p0[1], p1[1]);
-        const rw = Math.abs(p1[0] - p0[0]);
-        const rh = Math.abs(p1[1] - p0[1]);
-        fillRoundedRect(ctx, rx, ry, Math.max(4, rw), Math.max(8, rh), 3);
-        ctx.fill();
-        ctx.stroke();
-      }
-    }
-  } else {
-    for (const z of [-cfg.length * 0.27, cfg.length * 0.27]) {
-      const p0 = map(-cfg.width * 0.38, z - 2.2);
-      const p1 = map(cfg.width * 0.38, z + 2.2);
-      const rx = Math.min(p0[0], p1[0]);
-      const ry = Math.min(p0[1], p1[1]);
-      const rw = Math.abs(p1[0] - p0[0]);
-      const rh = Math.abs(p1[1] - p0[1]);
-      fillRoundedRect(ctx, rx, ry, rw, rh, 4);
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-
-  // Door leaves from the exact core animation formulas.
-  const doorPolygons = [];
-  if (meta.road) {
-    for (const door of layout.roadDoors) doorPolygons.push(busLeafPolygon(cfg, door, open));
-  } else {
-    for (const leaf of trainDoorLeaves(cfg, layout, open)) doorPolygons.push(leaf.corners);
-  }
-  for (const poly of doorPolygons) {
-    ctx.beginPath();
-    poly.forEach(([x, z], i) => {
-      const [sx, sy] = map(x, z);
-      if (i === 0) ctx.moveTo(sx, sy);
-      else ctx.lineTo(sx, sy);
-    });
-    ctx.closePath();
-    ctx.fillStyle = accent;
-    ctx.fill();
-    ctx.strokeStyle = '#0c131a';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
-
-  // Collision box (Minecraft footprint is width × width, centered on origin).
-  const cw = cfg.collisionWidth;
-  const colCorners = [
-    [-cw / 2, -cw / 2],
-    [cw / 2, -cw / 2],
-    [cw / 2, cw / 2],
-    [-cw / 2, cw / 2],
-  ].map(([x, z]) => map(x, z));
-  ctx.beginPath();
-  ctx.moveTo(colCorners[0][0], colCorners[0][1]);
-  for (let i = 1; i < colCorners.length; i++) ctx.lineTo(colCorners[i][0], colCorners[i][1]);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(255, 93, 93, 0.12)';
-  ctx.fill();
-  ctx.strokeStyle = '#ff5d5d';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([7, 5]);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  const colLabel = map(cw / 2, -cw / 2);
-  ctx.fillStyle = '#ff9a9a';
-  ctx.font = '600 10px ui-monospace, Menlo, monospace';
-  ctx.textAlign = 'right';
-  ctx.fillText(`хитбокс ${round2(cw)}×${round2(cfg.collisionHeight)}`, colLabel[0] + 52, colLabel[1] - 5);
-
-  // Dimension legend at the bottom.
-  ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(147, 169, 190, 0.95)';
-  ctx.font = '600 11px ui-monospace, Menlo, monospace';
-  ctx.fillText(`длина ${round2(cfg.length)} · ширина ${round2(cfg.width)} · высота ${round2(cfg.height)}`, 16, H - 16);
-
-  // Poles drawn on top of roof when trolleybus (shows reach vs Mount).
-  if (layout.poles) {
-    const p = layout.poles;
-    ctx.strokeStyle = 'rgba(232, 241, 250, 0.9)';
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
-    for (const side of ['left', 'right']) {
-      const base = p[side];
-      const a = map(base.x, base.z);
-      const b = map(base.x, p.zTip);
-      ctx.beginPath();
-      ctx.moveTo(a[0], a[1]);
-      ctx.lineTo(b[0], b[1]);
-      ctx.stroke();
-    }
-    ctx.lineCap = 'butt';
-  }
-  ctx.restore();
-}
-
-function round2(value) {
-  return Math.round(value * 100) / 100;
 }
 
 function drawFront(cfg, layout) {
   const canvas = $('#frontCanvas');
-  const ctx = setupCanvas(canvas);
+  const ctx = setup2d(canvas);
   const W = canvas.width;
   const H = canvas.height;
-  const bodyColor = cfg.bodyColor;
   const modelW = cfg.width;
   const modelH = cfg.height;
-  const scale = Math.min((W - 96) / Math.max(modelW, cfg.collisionWidth), (H - 86) / Math.max(modelH, cfg.collisionHeight));
+  const scale = Math.min((W - 96) / Math.max(modelW, cfg.collisionWidth, 0.5), (H - 86) / Math.max(modelH, cfg.collisionHeight, 0.5));
   const groundY = H - 42;
   const cx = W / 2;
   const mapX = (x) => cx - x * scale;
   const mapY = (y) => groundY - y * scale;
-
   ctx.save();
   ctx.fillStyle = 'rgba(232, 241, 250, 0.82)';
   ctx.font = '600 12px ui-monospace, Menlo, monospace';
   ctx.fillText('ВИД СПЕРЕДИ · ГАБАРИТ И ХИТБОКС', 16, 24);
-
-  // Ground.
   ctx.strokeStyle = 'rgba(147, 169, 190, 0.55)';
   ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(24, groundY + 0.5);
-  ctx.lineTo(W - 24, groundY + 0.5);
-  ctx.stroke();
-
-  // Model silhouette.
-  const x0 = mapX(cfg.width / 2);
-  const x1 = mapX(-cfg.width / 2);
-  const y0 = mapY(modelH);
-  const y1 = mapY(0);
-  ctx.fillStyle = bodyColor;
+  ctx.beginPath(); ctx.moveTo(24, groundY + 0.5); ctx.lineTo(W - 24, groundY + 0.5); ctx.stroke();
+  const x0 = mapX(modelW / 2), x1 = mapX(-modelW / 2);
+  const y0 = mapY(modelH), y1 = mapY(0);
+  ctx.fillStyle = cfg.bodyColor;
   ctx.globalAlpha = 0.88;
   ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
   ctx.globalAlpha = 1;
   ctx.strokeStyle = '#dce8f4';
   ctx.lineWidth = 2;
   ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
-
-  // Window band.
-  const wy0 = mapY(modelH * 0.8);
-  const wy1 = mapY(modelH * 0.56);
+  const wy0 = mapY(modelH * 0.8), wy1 = mapY(modelH * 0.56);
   ctx.fillStyle = 'rgba(34, 48, 64, 0.92)';
-  ctx.fillRect(mapX(modelW * 0.42), wy0, (mapX(-modelW * 0.42) - mapX(modelW * 0.42)), wy1 - wy0);
-  ctx.strokeStyle = 'rgba(220, 232, 244, 0.35)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(mapX(modelW * 0.42), wy0, (mapX(-modelW * 0.42) - mapX(modelW * 0.42)), wy1 - wy0);
-
-  // Wheels.
+  ctx.fillRect(mapX(modelW * 0.42), wy0, mapX(-modelW * 0.42) - mapX(modelW * 0.42), wy1 - wy0);
   if (CLASSES[cfg.vehicleClass].road) {
-    const wheelH = cfg.wheelRadius * 2 * scale;
+    const wheelH = Math.min(y1 - y0, cfg.wheelRadius * 2 * scale);
     ctx.fillStyle = '#171d24';
     for (const side of [-1, 1]) {
       const wx = mapX(side * cfg.trackWidth / 2);
@@ -610,21 +492,8 @@ function drawFront(cfg, layout) {
       ctx.fillRect(wx - w / 2, groundY - wheelH, w, wheelH);
     }
   }
-  // Headlights.
-  ctx.fillStyle = '#ffe89a';
-  for (const side of [-1, 1]) {
-    const lx = mapX(side * modelW * 0.34);
-    const ly = mapY(Math.max(0.35, modelH * 0.18));
-    ctx.beginPath();
-    ctx.arc(lx, ly, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Collision box.
-  const c0 = mapX(cfg.collisionWidth / 2);
-  const c1 = mapX(-cfg.collisionWidth / 2);
-  const cy0 = mapY(cfg.collisionHeight);
-  const cy1 = mapY(0);
+  const c0 = mapX(cfg.collisionWidth / 2), c1 = mapX(-cfg.collisionWidth / 2);
+  const cy0 = mapY(cfg.collisionHeight), cy1 = mapY(0);
   ctx.fillStyle = 'rgba(255, 93, 93, 0.12)';
   ctx.fillRect(c0, cy0, c1 - c0, cy1 - cy0);
   ctx.strokeStyle = '#ff5d5d';
@@ -632,19 +501,18 @@ function drawFront(cfg, layout) {
   ctx.setLineDash([7, 5]);
   ctx.strokeRect(c0, cy0, c1 - c0, cy1 - cy0);
   ctx.setLineDash([]);
-
   ctx.fillStyle = 'rgba(255, 154, 154, 0.95)';
   ctx.font = '600 11px ui-monospace, Menlo, monospace';
   ctx.textAlign = 'left';
-  ctx.fillText(`хитбокс: ${round2(cfg.collisionWidth)} × ${round2(cfg.collisionHeight)}`, 16, H - 14);
+  ctx.fillText(`хитбокс: ${numRound(cfg.collisionWidth)} × ${numRound(cfg.collisionHeight)}`, 16, H - 14);
   ctx.textAlign = 'right';
   ctx.fillStyle = 'rgba(147, 169, 190, 0.95)';
-  ctx.fillText(`модель: ${round2(cfg.width)} × ${round2(cfg.height)}`, W - 16, H - 14);
+  ctx.fillText(`модель: ${numRound(cfg.width)} × ${numRound(cfg.height)}`, W - 16, H - 14);
   ctx.restore();
 }
 
 // ---------------------------------------------------------------------------
-// Animation loop
+// Animation loop + 3D render
 // ---------------------------------------------------------------------------
 
 function animate(now) {
@@ -652,124 +520,265 @@ function animate(now) {
   const dt = Math.min(0.06, (now - state.anim.last) / 1000);
   state.anim.last = now;
   const project = state.project;
-  if (project) {
-    const cfg = project.config;
-    const openDur = Math.max(0.1, cfg.openTicks / 20);
-    const closeDur = Math.max(0.1, cfg.closeTicks / 20);
-    const anim = state.anim;
-    if (anim.mode === 'auto') {
-      if (anim.phase === 'open') {
+  if (project && renderer.ok) {
+    if (project.mode === 'rail') {
+      const transforms = railPreviewTransforms(project.config, state.railYaw, state.railPitch);
+      renderer.render(transforms, null);
+    } else {
+      const cfg = project.config;
+      const openDur = Math.max(0.1, cfg.openTicks / 20);
+      const closeDur = Math.max(0.1, cfg.closeTicks / 20);
+      const anim = state.anim;
+      if (anim.mode === 'auto') {
+        if (anim.phase === 'open') {
+          anim.progress = Math.min(1, anim.progress + dt / openDur);
+          if (anim.progress >= 1) { anim.phase = 'holdOpen'; anim.wait = 0.65; }
+        } else if (anim.phase === 'holdOpen') {
+          anim.wait -= dt; if (anim.wait <= 0) anim.phase = 'close';
+        } else if (anim.phase === 'close') {
+          anim.progress = Math.max(0, anim.progress - dt / closeDur);
+          if (anim.progress <= 0) { anim.phase = 'holdClose'; anim.wait = 0.45; }
+        } else {
+          anim.wait -= dt; if (anim.wait <= 0) anim.phase = 'open';
+        }
+        $('#doorSlider').value = String(Math.round(anim.progress * 1000));
+      } else if (anim.mode === 'open') {
         anim.progress = Math.min(1, anim.progress + dt / openDur);
-        if (anim.progress >= 1) {
-          anim.phase = 'holdOpen';
-          anim.wait = 0.65;
-        }
-      } else if (anim.phase === 'holdOpen') {
-        anim.wait -= dt;
-        if (anim.wait <= 0) anim.phase = 'close';
-      } else if (anim.phase === 'close') {
+        $('#doorSlider').value = String(Math.round(anim.progress * 1000));
+        if (anim.progress >= 1) anim.mode = 'paused';
+      } else if (anim.mode === 'close') {
         anim.progress = Math.max(0, anim.progress - dt / closeDur);
-        if (anim.progress <= 0) {
-          anim.phase = 'holdClose';
-          anim.wait = 0.45;
-        }
-      } else if (anim.phase === 'holdClose') {
-        anim.wait -= dt;
-        if (anim.wait <= 0) anim.phase = 'open';
+        $('#doorSlider').value = String(Math.round(anim.progress * 1000));
+        if (anim.progress <= 0) anim.mode = 'paused';
       }
-      $('#doorSlider').value = String(Math.round(anim.progress * 1000));
-    } else if (anim.mode === 'open') {
-      anim.progress = Math.min(1, anim.progress + dt / openDur);
-      $('#doorSlider').value = String(Math.round(anim.progress * 1000));
-      if (anim.progress >= 1) anim.mode = 'paused';
-    } else if (anim.mode === 'close') {
-      anim.progress = Math.max(0, anim.progress - dt / closeDur);
-      $('#doorSlider').value = String(Math.round(anim.progress * 1000));
-      if (anim.progress <= 0) anim.mode = 'paused';
+      const transforms = previewBoneTransforms(cfg, project.layout, project.mapping, anim.progress, state.articulation);
+      renderer.render(transforms, { width: cfg.collisionWidth, height: cfg.collisionHeight });
+      $('#animReadout').textContent = `${Math.round(anim.progress * 100)}%`;
     }
-    drawPreview(project, anim.progress);
   }
   requestAnimationFrame(animate);
 }
 
+function setTab(name) {
+  for (const t of $$('[data-tab]')) t.classList.toggle('active', t.dataset.tab === name);
+  for (const panel of $$('.panel')) panel.classList.toggle('active', panel.id === `panel-${name}`);
+}
+
+function setMode(mode) {
+  state.mode = mode === 'rail' ? 'rail' : 'vehicle';
+  for (const b of $$('[data-mode]')) b.classList.toggle('active', b.dataset.mode === state.mode);
+  $('#vehicleForm').hidden = state.mode !== 'vehicle';
+  $('#railForm').hidden = state.mode !== 'rail';
+  $('#doorControls').hidden = state.mode !== 'vehicle';
+  $('#railControls').hidden = state.mode !== 'rail';
+  $('#frontWrap').hidden = state.mode === 'rail';
+  $('#modeHint').textContent = state.mode === 'rail'
+    ? 'Цепь звеньев, КС и столбы как у трамвайных путей Core; крутите поворот и наклон в 3D-превью'
+    : 'Загрузите .geo.json — анимации дверей и гарнитура пойдут по его костям';
+  state.selectedPath = null;
+  refresh();
+}
+
 // ---------------------------------------------------------------------------
-// Wiring
+// Upload + events
 // ---------------------------------------------------------------------------
 
-function applyPreset(key) {
-  const preset = PRESETS[key];
-  if (!preset) return;
-  const preserved = {
-    author: state.config.author,
-    license: state.config.license,
-    coreLabel: state.config.coreLabel,
-    coreMajor: state.config.coreMajor,
-    coreMinor: state.config.coreMinor,
-    corePatch: state.config.corePatch,
-    soundsMode: key === 'bus' ? state.config.soundsMode : 'none',
-  };
-  state.config = { ...DEFAULT_CONFIG, ...preset, ...preserved, vehicleClass: key };
-  applyConfigToInputs();
-  syncClassUI();
+function applyModelDimensions() {
+  const stats = state.uploadedModel?.stats;
+  if (!stats?.bounds) return;
+  const [sx, sy, sz] = stats.bounds.size;
+  const length = Math.max(1, numRound(sz));
+  const width = Math.max(0.5, numRound(sx));
+  const height = Math.max(0.5, numRound(sy));
+  state.config.length = length;
+  state.config.width = width;
+  state.config.height = height;
+  state.config.collisionWidth = width;
+  state.config.collisionHeight = height;
+  setFieldValue('data-field', 'length', length);
+  setFieldValue('data-field', 'width', width);
+  setFieldValue('data-field', 'height', height);
+  setFieldValue('data-field', 'collisionWidth', width);
+  setFieldValue('data-field', 'collisionHeight', height);
   refresh();
-  toast(`Пресет «${CLASSES[key].label}» загружен`);
 }
 
 function wireEvents() {
   for (const el of $$('[data-field]')) {
     const handler = () => {
       const key = el.dataset.field;
-      if (isBinaryCheckbox(el)) state.config[key] = el.checked;
-      else state.config[key] = el.value;
-      // The same field can appear in road and rail cards; keep both controls
-      // in sync without touching the one the user is currently typing in.
+      state.config[key] = isCheckbox(el) ? el.checked : el.value;
       for (const other of $$(`[data-field="${key}"]`)) {
         if (other === el) continue;
-        if (isBinaryCheckbox(other)) other.checked = Boolean(state.config[key]);
+        if (isCheckbox(other)) other.checked = Boolean(state.config[key]);
         else other.value = state.config[key] ?? '';
+      }
+      // When switching style set a sensible door config if current doesn't fit.
+      if (key === 'doorStyle' && state.mode === 'vehicle') {
+        const folding = String(state.config.doorStyle) === 'folding';
+        const hasPlus = String(state.config.doorConfig || '').includes('+');
+        if (folding && !hasPlus) {
+          state.config.doorConfig = '2+2-2+2';
+          setFieldValue('data-field', 'doorConfig', state.config.doorConfig);
+        } else if (!folding && hasPlus) {
+          state.config.doorConfig = '1-2-1';
+          setFieldValue('data-field', 'doorConfig', state.config.doorConfig);
+        }
       }
       scheduleRefresh();
     };
     el.addEventListener('input', handler);
     el.addEventListener('change', handler);
   }
-
+  for (const el of $$('[data-rail-field]')) {
+    const handler = () => {
+      const key = el.dataset.railField;
+      state.railConfig[key] = isCheckbox(el) ? el.checked : el.value;
+      scheduleRefresh();
+    };
+    el.addEventListener('input', handler);
+    el.addEventListener('change', handler);
+  }
   for (const btn of $$('[data-preset]')) {
-    btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.preset;
+      const preset = PRESETS[key];
+      if (!preset) return;
+      state.config = {
+        ...DEFAULT_CONFIG,
+        ...preset,
+        vehicleClass: key,
+        author: state.config.author,
+        license: state.config.license,
+        coreLabel: state.config.coreLabel,
+        coreMajor: state.config.coreMajor,
+        coreMinor: state.config.coreMinor,
+        corePatch: state.config.corePatch,
+        soundsMode: key === 'bus' ? state.config.soundsMode : 'none',
+      };
+      applyVehicleConfigToInputs();
+      syncClassUI();
+      refresh();
+      toast(`Пресет «${CLASSES[key].label}» загружен`);
+    });
   }
-
-  for (const tab of $$('[data-tab]')) {
-    tab.addEventListener('click', () => setTab(tab.dataset.tab));
+  for (const btn of $$('[data-door-example]')) {
+    btn.addEventListener('click', () => {
+      const example = btn.dataset.doorExample;
+      state.config.doorConfig = example;
+      setFieldValue('data-field', 'doorConfig', example);
+      if (example.includes('+')) {
+        const meta = CLASSES[state.config.vehicleClass];
+        if (meta.doorStyles.includes('folding')) {
+          state.config.doorStyle = 'folding';
+          setFieldValue('data-field', 'doorStyle', 'folding');
+        }
+      }
+      syncClassUI();
+      refresh();
+    });
   }
-
-  $('#guideBtn').addEventListener('click', () => openGuide(0));
-  $('#guideClose').addEventListener('click', closeGuide);
-  $('#guidePrev').addEventListener('click', () => goGuide(state.guideStep - 1));
-  $('#guideNext').addEventListener('click', () => {
-    if (state.guideStep >= GUIDE_STEPS.length - 1) closeGuide();
-    else goGuide(state.guideStep + 1);
-  });
-  $('#guideModal').addEventListener('click', (event) => {
-    if (event.target === $('#guideModal')) closeGuide();
-  });
-  window.addEventListener('keydown', (event) => {
-    if (!state.guideOpen) return;
-    if (event.key === 'Escape') closeGuide();
-    if (event.key === 'ArrowLeft') goGuide(state.guideStep - 1);
-    if (event.key === 'ArrowRight') {
-      if (state.guideStep >= GUIDE_STEPS.length - 1) closeGuide();
-      else goGuide(state.guideStep + 1);
-    }
-  });
+  for (const btn of $$('[data-mode]')) btn.addEventListener('click', () => setMode(btn.dataset.mode));
+  for (const tab of $$('[data-tab]')) tab.addEventListener('click', () => setTab(tab.dataset.tab));
 
   $('#matchCollision').addEventListener('click', () => {
     state.config.collisionWidth = state.config.width;
     state.config.collisionHeight = state.config.height;
-    setInputValue('collisionWidth', state.config.collisionWidth);
-    setInputValue('collisionHeight', state.config.collisionHeight);
+    setFieldValue('data-field', 'collisionWidth', state.config.collisionWidth);
+    setFieldValue('data-field', 'collisionHeight', state.config.collisionHeight);
     refresh();
     toast('Хитбокс приравнен к габаритам');
   });
+  $('#applyModelDims').addEventListener('click', () => {
+    if (!state.uploadedModel) return;
+    applyModelDimensions();
+    toast('Габариты взяты из bounding box модели');
+  });
+  $('#clearModel').addEventListener('click', () => {
+    state.uploadedModel = null;
+    state.mapping = {};
+    state.boneMapKey = '';
+    $('#modelFile').value = '';
+    $('#modelInfo').textContent = 'Модель не загружена — используется автоматическая заготовка.';
+    $('#applyModelDims').disabled = true;
+    $('#clearModel').disabled = true;
+    refresh();
+  });
+  $('#modelFile').addEventListener('change', async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const parsed = parseGeoJsonText(text);
+    if (!parsed.ok) {
+      $('#modelInfo').textContent = `Ошибка: ${parsed.error}`;
+      toast('Не удалось прочитать .geo.json');
+      return;
+    }
+    state.modelSeq += 1;
+    state.uploadedModel = {
+      id: state.modelSeq,
+      geometry: parsed.geometry,
+      stats: parsed.stats,
+      fileName: file.name,
+    };
+    state.mapping = {};
+    state.boneMapKey = '';
+    const st = parsed.stats;
+    $('#modelInfo').textContent = `Загружено: ${file.name} · костей ${st.bones}, кубов ${st.cubes}, полигонов ${st.polys}${st.bounds ? ` · ${numRound(st.bounds.size[0])}×${numRound(st.bounds.size[1])}×${numRound(st.bounds.size[2])} бл.` : ''}`;
+    $('#applyModelDims').disabled = false;
+    $('#clearModel').disabled = false;
+    applyModelDimensions();
+    toast('Модель загружена — кости сопоставлены');
+  });
+  $('#textureFile').addEventListener('change', async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    state.textureSeq += 1;
+    state.uploadedTexture = { id: state.textureSeq, bytes, fileName: file.name };
+    state.textureKey = '';
+    $('#textureInfo').textContent = `Загружено: ${file.name} (${formatBytes(bytes.length)})`;
+    refresh();
+    toast('Текстура загружена');
+  });
+
+  $('#resetCamera').addEventListener('click', () => {
+    renderer.resetCamera();
+    toast('Камера сброшена');
+  });
+  const canvas = $('#view3d');
+  const pointers = new Map();
+  let pinchStart = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture?.(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchStart = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: renderer.zoom };
+    }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const prev = pointers.get(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2 && pinchStart) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      renderer.zoom = Math.max(0.35, Math.min(3.2, pinchStart.zoom * (dist / Math.max(1, pinchStart.dist))));
+    } else if (pointers.size === 1) {
+      renderer.orbit(e.clientX - prev.x, e.clientY - prev.y);
+    }
+  });
+  const endPointer = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinchStart = null;
+  };
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    renderer.zoomBy(e.deltaY > 0 ? 0.9 : 1.1);
+  }, { passive: false });
 
   $('#doorPlay').addEventListener('click', () => {
     const anim = state.anim;
@@ -783,19 +792,26 @@ function wireEvents() {
       $('#doorPlay').textContent = 'Пауза';
     }
   });
-  $('#doorOpen').addEventListener('click', () => {
-    state.anim.mode = 'open';
-    $('#doorPlay').textContent = 'Пуск';
-  });
-  $('#doorClose').addEventListener('click', () => {
-    state.anim.mode = 'close';
-    $('#doorPlay').textContent = 'Пуск';
-  });
-  $('#doorSlider').addEventListener('input', (event) => {
+  $('#doorOpen').addEventListener('click', () => { state.anim.mode = 'open'; $('#doorPlay').textContent = 'Пуск'; });
+  $('#doorClose').addEventListener('click', () => { state.anim.mode = 'close'; $('#doorPlay').textContent = 'Пуск'; });
+  $('#doorSlider').addEventListener('input', (e) => {
     state.anim.mode = 'paused';
-    state.anim.progress = Number(event.target.value) / 1000;
+    state.anim.progress = Number(e.target.value) / 1000;
     $('#doorPlay').textContent = 'Пуск';
-    if (state.project) drawPreview(state.project, state.anim.progress);
+  });
+  $('#artSlider').addEventListener('input', (e) => {
+    state.articulation = Number(e.target.value);
+    $('#artReadout').textContent = `${state.articulation}°`;
+  });
+  $('#railYaw').addEventListener('input', (e) => {
+    state.railYaw = Number(e.target.value);
+    $('#railYawReadout').textContent = `${state.railYaw}°`;
+    $('#animReadout').textContent = `${state.railYaw}° / ${state.railPitch}°`;
+  });
+  $('#railPitch').addEventListener('input', (e) => {
+    state.railPitch = Number(e.target.value);
+    $('#railPitchReadout').textContent = `${state.railPitch}°`;
+    $('#animReadout').textContent = `${state.railYaw}° / ${state.railPitch}°`;
   });
 
   $('#downloadZip').addEventListener('click', downloadZip);
@@ -806,46 +822,47 @@ function wireEvents() {
     toast('UUID обновлены — архив будет воспринят как новый пак');
   });
   $('#copyFile').addEventListener('click', async () => {
-    if (!state.project) return;
-    const file = state.project.files.find((f) => f.path === state.selectedPath);
+    const file = state.project?.files.find((f) => f.path === state.selectedPath);
     if (!file || file.kind === 'binary') return;
     try {
       await navigator.clipboard.writeText(fileText(file));
       toast('Файл скопирован');
     } catch {
-      const range = document.createRange();
-      range.selectNodeContents($('#filePreview'));
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(range);
-      toast('Скопируйте выделенный текст вручную');
+      toast('Не удалось скопировать автоматически');
     }
   });
   $('#downloadFile').addEventListener('click', () => {
-    if (!state.project) return;
-    const file = state.project.files.find((f) => f.path === state.selectedPath);
+    const file = state.project?.files.find((f) => f.path === state.selectedPath);
     if (!file) return;
     const bytes = fileBytes(file);
-    const blob = new Blob([bytes], {
-      type: file.kind === 'binary' ? 'image/png' : 'text/plain;charset=utf-8',
-    });
-    triggerDownload(blob, file.rel.split('/').pop());
+    triggerDownload(new Blob([bytes], { type: file.kind === 'binary' ? 'image/png' : 'text/plain;charset=utf-8' }), file.rel.split('/').pop());
   });
+
+  // Guide.
+  $('#guideBtn').addEventListener('click', () => openGuide(0));
+  $('#guideClose').addEventListener('click', closeGuide);
+  $('#guidePrev').addEventListener('click', () => goGuide(state.guideStep - 1));
+  $('#guideNext').addEventListener('click', () => {
+    if (state.guideStep >= GUIDE_STEPS.length - 1) closeGuide();
+    else goGuide(state.guideStep + 1);
+  });
+  $('#guideModal').addEventListener('click', (e) => { if (e.target === $('#guideModal')) closeGuide(); });
+  window.addEventListener('keydown', (e) => {
+    if (!state.guideOpen) return;
+    if (e.key === 'Escape') closeGuide();
+    if (e.key === 'ArrowLeft') goGuide(state.guideStep - 1);
+    if (e.key === 'ArrowRight') {
+      if (state.guideStep >= GUIDE_STEPS.length - 1) closeGuide();
+      else goGuide(state.guideStep + 1);
+    }
+  });
+  window.addEventListener('resize', () => { if (state.project) updateRendererForProject(state.project); });
 }
 
-function setTab(name) {
-  for (const t of $$('[data-tab]')) {
-    t.classList.toggle('active', t.dataset.tab === name);
-  }
-  for (const panel of $$('.panel')) {
-    panel.classList.toggle('active', panel.id === `panel-${name}`);
-  }
-}
-
-function highlightGuideTarget(targetSelector) {
+function highlightGuideTarget(selector) {
   for (const el of $$('.guide-highlight')) el.classList.remove('guide-highlight');
-  if (!targetSelector) return;
-  const target = $(targetSelector);
+  if (!selector) return;
+  const target = $(selector);
   if (!target) return;
   target.classList.add('guide-highlight');
   requestAnimationFrame(() => {
@@ -853,7 +870,6 @@ function highlightGuideTarget(targetSelector) {
     target.scrollIntoView({ behavior: 'smooth', block: mobile ? 'start' : 'center' });
   });
 }
-
 function showGuideStep(step) {
   state.guideStep = Math.max(0, Math.min(GUIDE_STEPS.length - 1, step));
   const info = GUIDE_STEPS[state.guideStep];
@@ -861,8 +877,8 @@ function showGuideStep(step) {
   $('#guideStep').textContent = `Шаг ${state.guideStep + 1} из ${GUIDE_STEPS.length}`;
   $('#guideTitle').textContent = info.title;
   $('#guideBody').innerHTML = info.html;
-  $('#guidePrev').disabled = state.guideStep === 0;
   $('#guidePrev').hidden = state.guideStep === 0;
+  $('#guidePrev').disabled = state.guideStep === 0;
   $('#guideNext').textContent = last ? 'Готово' : state.guideStep === 0 ? 'Начать' : 'Далее';
   const dots = $('#guideDots');
   dots.innerHTML = '';
@@ -877,37 +893,21 @@ function showGuideStep(step) {
   if (info.tab) setTab(info.tab);
   highlightGuideTarget(info.target);
 }
-
-function goGuide(step) {
-  showGuideStep(step);
-}
-
+function goGuide(step) { showGuideStep(step); }
 function openGuide(step = 0) {
   state.guideOpen = true;
   $('#guideModal').hidden = false;
-  document.body.classList.add('guide-open');
   showGuideStep(step);
 }
-
 function closeGuide() {
   state.guideOpen = false;
   $('#guideModal').hidden = true;
-  document.body.classList.remove('guide-open');
   for (const el of $$('.guide-highlight')) el.classList.remove('guide-highlight');
-  try {
-    localStorage.setItem('rfps-guide-v1', '1');
-  } catch {
-    // Private mode or file:// restrictions: the guide still opens from the button.
-  }
+  try { localStorage.setItem('rfps-guide-v1', '1'); } catch {}
 }
-
 function maybeOpenFirstGuide() {
   let seen = true;
-  try {
-    seen = localStorage.getItem('rfps-guide-v1') === '1';
-  } catch {
-    seen = false;
-  }
+  try { seen = localStorage.getItem('rfps-guide-v1') === '1'; } catch { seen = false; }
   if (!seen) setTimeout(() => openGuide(0), 350);
 }
 
@@ -921,26 +921,21 @@ function triggerDownload(blob, filename) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-
 function downloadZip() {
   const project = state.project;
   if (!project) return;
-  if (project.errors.length > 0) {
-    toast('Сначала исправьте ошибки в параметрах');
-    return;
-  }
-  const zip = makeZip(project);
-  triggerDownload(new Blob([zip], { type: 'application/zip' }), project.zipName);
+  if (project.errors.length > 0) { toast('Сначала исправьте ошибки в параметрах'); return; }
+  triggerDownload(new Blob([makeZip(project)], { type: 'application/zip' }), project.zipName);
   toast(`Собран ${project.zipName}`);
 }
 
 function boot() {
-  applyConfigToInputs();
+  applyVehicleConfigToInputs();
+  applyRailConfigToInputs();
   wireEvents();
   syncClassUI();
   refresh();
   maybeOpenFirstGuide();
   requestAnimationFrame(animate);
 }
-
 boot();

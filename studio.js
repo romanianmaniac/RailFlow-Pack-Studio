@@ -1,9 +1,10 @@
 /**
  * RailFlow Pack Studio — pure generator for browser and tests.
  *
- * No DOM, no imports: everything here is plain ES module JavaScript so the
- * GitHub Pages site can load it directly and vitest can import it under Node.
- * The page only draws previews and downloads the files assembled here.
+ * No DOM, no imports: plain ES module JavaScript shared by the GitHub Pages
+ * site and vitest. The page renders a WebGL preview and downloads the files
+ * assembled here. A user may upload a Bedrock .geo.json model; animations are
+ * then written against its real bones (with a simple mapping table).
  */
 
 export const CORE_INFO = {
@@ -22,7 +23,7 @@ export const CLASSES = {
     category: 'Автобусы',
     road: true,
     trolley: false,
-    doorStyles: ['folding', 'swinging', 'sliding', 'plug'],
+    doorStyles: ['swinging', 'folding', 'sliding', 'plug'],
     doorSides: ['right', 'left'],
   },
   trolleybus: {
@@ -38,7 +39,7 @@ export const CLASSES = {
     category: 'Трамваи',
     road: false,
     trolley: false,
-    doorStyles: ['sliding', 'plug'],
+    doorStyles: ['folding', 'sliding', 'plug'],
     doorSides: ['both', 'left', 'right'],
   },
   train: {
@@ -66,6 +67,8 @@ const BASE_CONFIG = {
   collisionWidth: 2.5,
   collisionHeight: 3.1,
   standIn: true,
+  articulated: false,
+  sections: 'single',
   floorHeight: 0.55,
   wheelbase: 5.7,
   trackWidth: 2.2,
@@ -86,15 +89,13 @@ const BASE_CONFIG = {
   brake: 4.8,
   cars: 1,
   curveSpeedFactor: 0.7,
-  doorCount: 2,
-  doorStyle: 'folding',
+  doorConfig: '1-2-1',
+  doorStyle: 'swinging',
   doorSide: 'right',
   aperture: 1.2,
   reach: 0.2,
-  fold: 0.85,
+  fold: 0.9,
   inward: true,
-  doorTravel: 0.75,
-  plugDepth: 0.15,
   openTicks: 24,
   closeTicks: 24,
   trolleyReach: 6,
@@ -132,14 +133,13 @@ export const PRESETS = {
     maxSpeedKmh: 70,
     accel: 1.3,
     brake: 4.8,
-    doorCount: 2,
-    doorStyle: 'folding',
+    doorConfig: '1-2-1',
+    doorStyle: 'swinging',
     doorSide: 'right',
-    aperture: 1.2,
-    fold: 0.85,
+    aperture: 1.15,
+    reach: 0.2,
+    fold: 0.9,
     inward: true,
-    doorTravel: 0.75,
-    plugDepth: 0.15,
     openTicks: 24,
     closeTicks: 24,
   },
@@ -155,6 +155,7 @@ export const PRESETS = {
     height: 3.25,
     collisionWidth: 2.5,
     collisionHeight: 3.3,
+    articulated: false,
     floorHeight: 0.75,
     wheelbase: 6.2,
     trackWidth: 2.2,
@@ -165,11 +166,12 @@ export const PRESETS = {
     maxSpeedKmh: 70,
     accel: 1.4,
     brake: 4.8,
-    doorCount: 3,
+    doorConfig: '1+1-2+2-2+2',
     doorStyle: 'folding',
     doorSide: 'right',
-    aperture: 1.15,
-    fold: 0.85,
+    aperture: 1.2,
+    reach: 0,
+    fold: 1,
     inward: true,
     openTicks: 24,
     closeTicks: 24,
@@ -191,16 +193,19 @@ export const PRESETS = {
     collisionHeight: 3.3,
     standIn: true,
     floorHeight: 0.85,
-    cars: 1,
+    cars: 2,
+    sections: 'front_rear',
     maxSpeedKmh: 60,
     accel: 1.2,
     brake: 1.1,
     curveSpeedFactor: 0.35,
-    doorCount: 3,
-    doorStyle: 'sliding',
+    doorConfig: '2+2-2+2',
+    doorStyle: 'folding',
     doorSide: 'both',
-    doorTravel: 0.7,
-    plugDepth: 0.12,
+    aperture: 1.3,
+    reach: 0,
+    fold: 1,
+    inward: true,
     openTicks: 24,
     closeTicks: 24,
   },
@@ -219,15 +224,18 @@ export const PRESETS = {
     standIn: true,
     floorHeight: 0.9,
     cars: 4,
+    sections: 'front_middle_rear',
     maxSpeedKmh: 90,
     accel: 1.2,
     brake: 1.3,
     curveSpeedFactor: 0.7,
-    doorCount: 3,
+    doorConfig: '1-2-1',
     doorStyle: 'plug',
     doorSide: 'both',
-    doorTravel: 0.75,
-    plugDepth: 0.16,
+    aperture: 1.4,
+    reach: 0.16,
+    fold: 1,
+    inward: true,
     openTicks: 20,
     closeTicks: 20,
   },
@@ -239,9 +247,9 @@ const NUMERIC_FIELDS = [
   'maxSteerDegrees', 'rollDegreesPerG', 'gripG', 'massKg', 'enginePowerKw',
   'maxDriveForceN', 'brakeForceN', 'dragArea', 'rollingResistance',
   'pitchDegreesPerG', 'maxSpeedKmh', 'accel', 'brake', 'cars',
-  'curveSpeedFactor', 'doorCount', 'aperture', 'reach', 'fold',
-  'doorTravel', 'plugDepth', 'openTicks', 'closeTicks', 'trolleyReach',
-  'wireHeight', 'wireSpacing', 'coreMajor', 'coreMinor', 'corePatch',
+  'curveSpeedFactor', 'aperture', 'reach', 'fold', 'openTicks', 'closeTicks',
+  'trolleyReach', 'wireHeight', 'wireSpacing', 'coreMajor', 'coreMinor',
+  'corePatch',
 ];
 
 const ID_RE = /^[a-z_][a-z0-9_]*:[a-z_][a-z0-9_]*$/;
@@ -250,21 +258,94 @@ const ID_HALF_RE = /^[a-z_][a-z0-9_]*$/;
 function clamp(value, lo, hi) {
   return Math.max(lo, Math.min(hi, value));
 }
-
 function numOr(value, fallback) {
   const n = typeof value === 'string' ? Number(value.replace(',', '.')) : Number(value);
   return Number.isFinite(n) ? n : fallback;
 }
-
 function round(value, digits = 3) {
   const k = 10 ** digits;
   return Math.round(value * k) / k;
 }
 
+export const STYLE_LABELS = {
+  folding: 'Ширмовые / складные (folding)',
+  swinging: 'Планетарные (swinging)',
+  sliding: 'Сдвижные (sliding)',
+  plug: 'Прислонно-сдвижные (plug)',
+};
+export const SIDE_LABELS = { right: 'Правый', left: 'Левый', both: 'Оба борта' };
+
+/**
+ * Parse the door configuration string.
+ *
+ * Non-folding: `1-2-1` — one leaf in the front doorway, two in the middle,
+ * one in the rear (LiAZ 4292). Each number is 1 or 2 leaves.
+ *
+ * Folding (ширмовые): `2+2-2+2` — each hyphen segment is a doorway, each
+ * `A+B` is A panels folding to one jamb and B panels to the other; `2+2` is
+ * four panels (two left, two right). One or two panels per side are supported,
+ * separated by `-`.
+ */
+export function parseDoorConfig(raw, style = 'swinging', vehicleClass = 'bus') {
+  const meta = CLASSES[vehicleClass] ?? CLASSES.bus;
+  const errors = [];
+  const text = String(raw ?? '').replace(/\s+/g, '').replace(/,/g, '-');
+  if (!text) {
+    return { ok: false, errors: ['Конфигурация дверей пустая: введите, например, 1-2-1 или 2+2-2+2.'], doorways: [] };
+  }
+  const segments = text.split('-').filter((s) => s.length > 0);
+  if (segments.length === 0) {
+    errors.push('Конфигурация дверей пустая.');
+  }
+  if (segments.length > 6) {
+    errors.push('Слишком много проёмов: максимум 6 (каждый проём — свойство railflow:bus_door_N).');
+  }
+  const doorways = [];
+  const folding = style === 'folding';
+  segments.slice(0, 6).forEach((segment, index) => {
+    if (folding) {
+      const match = /^([1-2])\+([1-2])$/.exec(segment);
+      if (!match) {
+        errors.push(`Проём ${index + 1} («${segment}»): для ширмовых дверей формат «левые+правые», по 1 или 2 ширмы с каждой стороны, например 2+2.`);
+        return;
+      }
+      doorways.push({
+        index,
+        number: index + 1,
+        segment,
+        style,
+        panelsA: Number(match[1]),
+        panelsB: Number(match[2]),
+        totalPanels: Number(match[1]) + Number(match[2]),
+      });
+    } else {
+      const match = /^([1-2])$/.exec(segment);
+      if (!match) {
+        errors.push(`Проём ${index + 1} («${segment}»): для ${STYLE_LABELS[style] ?? style} в проёме 1 или 2 створки; формат 1-2-1.`);
+        return;
+      }
+      doorways.push({
+        index,
+        number: index + 1,
+        segment,
+        style,
+        leaves: Number(match[1]),
+        totalPanels: Number(match[1]),
+      });
+    }
+  });
+  return { ok: errors.length === 0, errors, doorways, folding, raw: text, meta };
+}
+
+export function fallbackDoorConfig(style = 'swinging', vehicleClass = 'bus') {
+  const meta = CLASSES[vehicleClass] ?? CLASSES.bus;
+  if (style === 'folding') return '2+2';
+  return '1-2-1';
+}
+
 export function normalizeConfig(raw = {}) {
   const merged = { ...BASE_CONFIG, ...raw };
   const config = { ...merged };
-
   for (const key of NUMERIC_FIELDS) {
     config[key] = numOr(merged[key], BASE_CONFIG[key]);
   }
@@ -282,13 +363,31 @@ export function normalizeConfig(raw = {}) {
     ? String(merged.accentColor)
     : BASE_CONFIG.accentColor;
   config.standIn = Boolean(merged.standIn);
-
-  if (!meta.doorStyles.includes(config.doorStyle)) {
-    config.doorStyle = meta.doorStyles[0];
+  config.articulated = meta.road ? Boolean(merged.articulated) : false;
+  if (!['single', 'front_rear', 'front_middle_rear'].includes(merged.sections)) {
+    config.sections = meta.road ? 'single' : (config.vehicleClass === 'tram' ? 'front_rear' : 'front_middle_rear');
+  } else {
+    config.sections = meta.road ? 'single' : merged.sections;
   }
+  if (!meta.doorStyles.includes(config.doorStyle)) config.doorStyle = meta.doorStyles[0];
   if (!meta.doorSides.includes(config.doorSide)) {
     config.doorSide = meta.road ? 'right' : 'both';
   }
+  config.doorConfig = String(merged.doorConfig ?? fallbackDoorConfig(config.doorStyle, config.vehicleClass)).trim();
+  config.aperture = clamp(config.aperture, 0.3, 8);
+  config.fold = clamp(config.fold, 0, 1);
+  config.reach = (config.doorStyle === 'swinging' || config.doorStyle === 'plug')
+    ? clamp(config.reach, 0.05, 8)
+    : 0;
+  config.inward = (config.doorStyle === 'folding' || config.doorStyle === 'swinging')
+    ? Boolean(merged.inward)
+    : false;
+  config.openTicks = Math.max(1, Math.round(config.openTicks));
+  config.closeTicks = Math.max(1, Math.round(config.closeTicks));
+  config.cars = Math.round(clamp(config.cars, 1, 32));
+  config.coreMajor = Math.round(config.coreMajor);
+  config.coreMinor = Math.round(config.coreMinor);
+  config.corePatch = Math.round(config.corePatch);
   if (config.vehicleClass === 'bus' && merged.soundsMode === 'liaz_core') {
     config.soundsMode = 'liaz_core';
   } else if (!['none', 'liaz_core'].includes(merged.soundsMode)) {
@@ -299,136 +398,87 @@ export function normalizeConfig(raw = {}) {
       : 'none';
   }
 
-  // Door shape values that do not apply are forced to matching neutral values,
-  // exactly as the core validation does for the registration.
-  config.doorCount = Math.round(clamp(config.doorCount, 1, meta.road ? 6 : 4));
-  config.aperture = clamp(config.aperture, 0.2, 8);
-  config.reach = config.doorStyle === 'swinging' || config.doorStyle === 'plug'
-    ? clamp(config.reach, 0, 8)
-    : 0;
-  if (config.doorStyle === 'swinging' || config.doorStyle === 'plug') {
-    config.reach = Math.max(0.05, config.reach);
-  }
-  config.fold = clamp(config.fold, 0, 1);
-  config.inward = config.doorStyle === 'swinging' ? Boolean(merged.inward) : false;
-  config.doorTravel = clamp(config.doorTravel, 0.05, 8);
-  // A sliding train door never plugs; force neutral depth like the core.
-  config.plugDepth = config.doorStyle === 'plug' ? clamp(config.plugDepth, 0, 8) : 0;
-  config.openTicks = Math.max(1, Math.round(config.openTicks));
-  config.closeTicks = Math.max(1, Math.round(config.closeTicks));
-  config.cars = Math.round(clamp(config.cars, 1, 32));
-  config.coreMajor = Math.round(config.coreMajor);
-  config.coreMinor = Math.round(config.coreMinor);
-  config.corePatch = Math.round(config.corePatch);
-
   const errors = [];
   const warnings = [];
-
   if (!ID_RE.test(config.id)) {
     errors.push('ID должен быть вида namespace:name строчными латинскими буквами: например mypack:mybus.');
   } else {
     const [ns, local] = config.id.split(':');
     if (!ID_HALF_RE.test(ns) || !ID_HALF_RE.test(local)) {
-      errors.push('Оба половины ID должны начинаться с буквы или _ и содержать только a-z, 0-9 и _.');
+      errors.push('Обе половины ID должны начинаться с буквы или _ и содержать только a-z, 0-9 и _.');
     }
   }
   if (config.name.length > 48) warnings.push('Имя транспорта длиннее 48 символов — в меню может обрезаться.');
   if (config.packName.length > 60) warnings.push('Имя пака длиннее 60 символов — в списке будет тесно.');
-
   if (!(config.length > 0)) errors.push('Длина должна быть больше 0.');
   if (!(config.width > 0)) errors.push('Ширина должна быть больше 0.');
   if (!(config.height > 0)) errors.push('Высота должна быть больше 0.');
-  if (config.length > 64) warnings.push('Длина больше 64 блоков — проверьте масштаб (1 блок = 1 метр).');
   if (config.collisionWidth <= 0 || config.collisionHeight <= 0) {
     errors.push('Ширина и высота хитбокса должны быть больше 0.');
-  }
-  if (config.collisionWidth > 0 && config.width > 0 && Math.abs(config.collisionWidth - config.width) > 0.01) {
-    warnings.push('Хитбокс по ширине отличается от ширины модели — в игре будет не совпадать с кузовом.');
   }
   if (config.standIn && !(config.floorHeight > 0 && config.floorHeight < config.height)) {
     errors.push('Высота пола для проезда стоя должна быть больше 0 и меньше высоты транспорта.');
   }
-
+  if (!(config.maxSpeedKmh > 0)) errors.push('Макс. скорость должна быть больше 0.');
+  if (!(config.accel > 0)) errors.push('Разгон должен быть больше 0.');
+  if (!(config.brake > 0)) errors.push('Торможение должно быть больше 0.');
   if (meta.road) {
-    if (!(config.maxSpeedKmh > 0)) errors.push('Макс. скорость должна быть больше 0.');
-    if (!(config.accel > 0)) errors.push('Разгон должен быть больше 0.');
-    if (!(config.brake > 0)) errors.push('Торможение должно быть больше 0.');
-    if (!(config.wheelbase >= 0.5 && config.wheelbase <= 24)) {
-      errors.push('База колёс должна быть 0.5…24 блока.');
-    }
-    if (!(config.wheelbase < config.length)) {
-      errors.push('База колёс должна быть меньше длины кузова.');
-    }
+    if (!(config.wheelbase >= 0.5 && config.wheelbase <= 24)) errors.push('База колёс должна быть 0.5…24 блока.');
+    if (!(config.wheelbase < config.length)) errors.push('База колёс должна быть меньше длины кузова.');
     if (!(config.trackWidth > 0 && config.trackWidth <= config.width)) {
       errors.push('Колея должна быть больше 0 и не шире кузова.');
     }
     if (!(config.wheelRadius > 0 && config.wheelRadius * 2 < config.height)) {
       errors.push('Радиус колеса должен быть больше 0 и меньше половины высоты.');
     }
-    if (!(config.massKg >= 100 && config.massKg <= 60000)) {
-      errors.push('Масса должна быть 100…60000 кг.');
-    }
-    if (!(config.enginePowerKw >= 0.1 && config.enginePowerKw <= 3000)) {
-      errors.push('Мощность должна быть 0.1…3000 кВт.');
-    }
-    if (!(config.maxDriveForceN >= 100 && config.maxDriveForceN <= 300000)) {
-      errors.push('Сила тяги должна быть 100…300000 Н.');
-    }
-    if (!(config.brakeForceN >= 100 && config.brakeForceN <= 400000)) {
-      errors.push('Сила тормозов должна быть 100…400000 Н.');
-    }
-    if (!(config.maxSteerDegrees > 0 && config.maxSteerDegrees <= 60)) {
-      errors.push('Максимальный поворот колёс должен быть 1…60°.');
-    }
-    if (!(config.rollDegreesPerG >= 0 && config.rollDegreesPerG <= 15)) {
-      errors.push('Крен на g должен быть 0…15°.');
-    }
-    if (!(config.gripG > 0 && config.gripG <= 4)) {
-      errors.push('Сцепление (gripG) должно быть 0.1…4.');
-    }
+    if (!(config.massKg >= 100 && config.massKg <= 60000)) errors.push('Масса должна быть 100…60000 кг.');
+    if (!(config.enginePowerKw >= 0.1 && config.enginePowerKw <= 3000)) errors.push('Мощность должна быть 0.1…3000 кВт.');
+    if (!(config.maxDriveForceN >= 100 && config.maxDriveForceN <= 300000)) errors.push('Сила тяги должна быть 100…300000 Н.');
+    if (!(config.brakeForceN >= 100 && config.brakeForceN <= 400000)) errors.push('Сила тормозов должна быть 100…400000 Н.');
+    if (!(config.maxSteerDegrees > 0 && config.maxSteerDegrees <= 60)) errors.push('Максимальный поворот колёс должен быть 1…60°.');
+    if (!(config.rollDegreesPerG >= 0 && config.rollDegreesPerG <= 15)) errors.push('Крен на g должен быть 0…15°.');
+    if (!(config.gripG > 0 && config.gripG <= 4)) errors.push('Сцепление (gripG) должно быть 0.1…4.');
     if (config.gripG > 2) warnings.push('gripG больше 2 — нереалистично высокое сцепление.');
     if (meta.trolley) {
-      if (!(config.trolleyReach > 0.5 && config.trolleyReach <= 16)) {
-        errors.push('Вылет штанги должен быть 0.5…16 блоков назад от центра.');
-      }
-      if (!(config.wireHeight > 1 && config.wireHeight <= 12)) {
-        errors.push('Высота контактного провода должна быть 1…12 блоков.');
-      }
-      if (!(config.wireSpacing > 0 && config.wireSpacing <= 4)) {
-        errors.push('Расстояние между проводами должно быть 0…4 блока.');
-      }
-      if (config.wireHeight <= config.height) {
-        warnings.push('Провод ниже крыши — штангам придётся опускаться, а не подниматься.');
-      }
+      if (!(config.trolleyReach > 0.5 && config.trolleyReach <= 16)) errors.push('Вылет штанги должен быть 0.5…16 блоков назад от центра.');
+      if (!(config.wireHeight > 1 && config.wireHeight <= 12)) errors.push('Высота контактного провода должна быть 1…12 блоков.');
+      if (!(config.wireSpacing > 0 && config.wireSpacing <= 4)) errors.push('Расстояние между проводами должно быть 0…4 блока.');
+      if (config.wireHeight <= config.height) warnings.push('Провод ниже крыши — штангам придётся опускаться, а не подниматься.');
     }
   } else {
-    if (!(config.maxSpeedKmh > 0)) errors.push('Макс. скорость должна быть больше 0.');
-    if (!(config.accel > 0)) errors.push('Разгон должен быть больше 0.');
-    if (!(config.brake > 0)) errors.push('Торможение должно быть больше 0.');
-    if (!(config.curveSpeedFactor > 0 && config.curveSpeedFactor <= 1)) {
-      errors.push('Множитель скорости в кривых должен быть 0…1.');
-    }
-    if (!(config.cars >= 1 && config.cars <= 32)) {
-      errors.push('Вагонов в составе должно быть 1…32.');
-    }
+    if (!(config.curveSpeedFactor > 0 && config.curveSpeedFactor <= 1)) errors.push('Множитель скорости в кривых должен быть 0…1.');
+    if (!(config.cars >= 1 && config.cars <= 32)) errors.push('Вагонов в составе должно быть 1…32.');
   }
-
-  if (meta.road) {
-    const leaf = config.doorStyle === 'sliding' || config.doorStyle === 'plug' ? config.aperture : config.aperture;
-    if (config.doorCount * leaf > config.length * 0.8) {
-      warnings.push('Дверей слишком много для такой длины — створки могут перекрываться на заглушке.');
-    }
-  } else if (config.doorCount * config.doorTravel * 2 > config.length * 0.75) {
-    warnings.push('Дверей слишком много для длины вагона — проёмы могут пересекаться.');
+  if (config.vehicleClass === 'tram' && config.sections === 'front_middle_rear' && config.cars < 3) {
+    warnings.push('Для секций front+middle+rear лучше указать минимум 3 вагона.');
   }
-
   if (!(config.coreMajor >= 0 && config.coreMajor <= 255) ||
       !(config.coreMinor >= 0 && config.coreMinor <= 255) ||
       !(config.corePatch >= 0 && config.corePatch <= 255)) {
     errors.push('Версия Core в манифесте должна состоять из чисел 0…255.');
   }
+  const parsed = parseDoorConfig(config.doorConfig, config.doorStyle, config.vehicleClass);
+  errors.push(...parsed.errors);
+  if (parsed.ok) {
+    const totalPanels = parsed.doorways.reduce((sum, d) => sum + d.totalPanels, 0);
+    const units = countUnits(parsed.doorways, config);
+    if (units > 16) warnings.push('Очень много створок/блоков дверей — проверьте, что модель содержит нужные кости.');
+    if (totalPanels > 16) warnings.push('Больше 16 ширм/створок — проверьте конфигурацию.');
+  }
+  config.doorCount = parsed.ok ? parsed.doorways.length : 0;
+  config.doorUnits = parsed.ok ? countUnits(parsed.doorways, config) : 0;
+  return { config, errors, warnings, parsed };
+}
 
-  return { config, errors, warnings };
+function countUnits(doorways, cfg) {
+  const meta = CLASSES[cfg.vehicleClass];
+  const flanks = meta.road ? [cfg.doorSide] : (cfg.doorSide === 'both' ? ['left', 'right'] : [cfg.doorSide]);
+  let perFlank = 0;
+  for (const d of doorways) {
+    if (cfg.doorStyle === 'folding') perFlank += 2;
+    else perFlank += d.leaves ?? 1;
+  }
+  return perFlank * flanks.length;
 }
 
 export function createUuids() {
@@ -437,73 +487,159 @@ export function createUuids() {
       return crypto.randomUUID();
     }
     const bytes = new Uint8Array(16);
-    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-      crypto.getRandomValues(bytes);
-    } else {
-      for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
-    }
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(bytes);
+    else for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   };
-  return {
-    bpHeader: gen(),
-    bpData: gen(),
-    bpScript: gen(),
-    rpHeader: gen(),
-    rpResource: gen(),
-  };
+  return { bpHeader: gen(), bpData: gen(), bpScript: gen(), rpHeader: gen(), rpResource: gen() };
 }
 
-/** Half-block layout shared by geometry generation and the 2D previews. */
+/**
+ * Shared layout for placeholder geometry, animation expressions and the 3D
+ * preview. Units are the things the Studio animates:
+ *  - non-folding: one leaf = one nested bone pair `door_rN_a` (arm/hinge) and
+ *    `door_rN_b` (leaf);
+ *  - folding: one side of a doorway = one unit; `2+2` gives two units with two
+ *    panels each (`door_rN_a` outer panel, `door_rN_b` inner panel), `1+1`
+ *    gives two units with one panel each (`door_rN_a` only).
+ */
 export function computeLayout(cfg) {
-  const meta = CLASSES[cfg.vehicleClass];
+  const meta = CLASSES[cfg.vehicleClass] ?? CLASSES.bus;
+  let parsed = parseDoorConfig(cfg.doorConfig, cfg.doorStyle, cfg.vehicleClass);
+  if (!parsed.ok) {
+    parsed = parseDoorConfig(fallbackDoorConfig(cfg.doorStyle, cfg.vehicleClass), cfg.doorStyle, cfg.vehicleClass);
+  }
+  const folding = cfg.doorStyle === 'folding';
   const bodyBottom = meta.road
     ? Math.max(0.25, cfg.floorHeight - 0.2)
     : Math.max(0.35, Math.min(0.6, cfg.height * 0.15));
   const halfW = cfg.width / 2;
   const halfL = cfg.length / 2;
-  const doorMargin = Math.min(cfg.length * 0.18, 1.4);
+  const doorMargin = Math.min(cfg.length * 0.16, 1.3);
   const span = Math.max(0, cfg.length - 2 * doorMargin);
-  const doorZs = [];
-  for (let i = 0; i < cfg.doorCount; i++) {
-    const t = cfg.doorCount === 1 ? 0.5 : i / (cfg.doorCount - 1);
-    doorZs.push(round(-halfL + doorMargin + span * t, 3));
-  }
-
-  const roadDoors = [];
-  if (meta.road) {
-    const side = cfg.doorSide;
-    const sign = side === 'right' ? 1 : -1;
-    const sideX = side === 'left' ? halfW : -halfW;
-    for (let i = 0; i < cfg.doorCount; i++) {
-      const zCenter = doorZs[i];
-      const hingeZ = zCenter - cfg.aperture / 2;
-      roadDoors.push({
-        index: i,
-        side,
-        sign,
-        sideX,
-        zCenter,
-        hingeZ,
-        hinge: 1,
-        width: cfg.aperture,
-      });
-    }
-  }
-
-  const railDoors = [];
-  if (!meta.road) {
-    const sides = cfg.doorSide === 'both' ? ['left', 'right'] : [cfg.doorSide];
-    for (const side of sides) {
-      const sideX = side === 'left' ? halfW : -halfW;
-      for (let i = 0; i < cfg.doorCount; i++) {
-        railDoors.push({ index: i, side, sideX, zCenter: doorZs[i], width: cfg.doorTravel });
+  const doorZs = parsed.doorways.map((_, i) => {
+    const t = parsed.doorways.length === 1 ? 0.5 : i / (parsed.doorways.length - 1);
+    return round(-halfL + doorMargin + span * t, 3);
+  });
+  const flanks = meta.road
+    ? [cfg.doorSide]
+    : (cfg.doorSide === 'both' ? ['left', 'right'] : [cfg.doorSide]);
+  const units = [];
+  const doorways = [];
+  let unitIndex = 0;
+  for (const flank of flanks) {
+    const sideX = flank === 'left' ? halfW : -halfW;
+    const xIn = flank === 'left' ? -1 : 1;
+    const sideSign = flank === 'right' ? 1 : -1;
+    parsed.doorways.forEach((doorway, dIndex) => {
+      const zc = doorZs[dIndex];
+      if (!meta.road) {
+        if (!doorways[dIndex]) {
+          doorways[dIndex] = {
+            index: dIndex,
+            number: doorway.number,
+            zCenter: zc,
+            totalPanels: doorway.totalPanels,
+            left: undefined,
+            right: undefined,
+          };
+        }
       }
-    }
+      if (folding) {
+        const sides = [doorway.panelsA, doorway.panelsB];
+        sides.forEach((panels, groupIndex) => {
+          unitIndex += 1;
+          const hingeDir = groupIndex === 0 ? 1 : -1;
+          const zHinge = groupIndex === 0 ? zc - cfg.aperture / 2 : zc + cfg.aperture / 2;
+          const sideWidth = cfg.aperture / 2;
+          const leafWidth = sideWidth / panels;
+          const zJunction = zHinge + hingeDir * leafWidth;
+          units.push({
+            index: unitIndex,
+            doorwayIndex: dIndex,
+            doorwayNumber: dIndex + 1,
+            style: cfg.doorStyle,
+            folding: true,
+            panels,
+            groupIndex,
+            flank,
+            side: flank,
+            sideX,
+            xIn,
+            sideSign,
+            zCenter: zc,
+            zHinge,
+            zJunction,
+            leafWidth,
+            hingeDir,
+            zMin: Math.min(zHinge, zHinge + hingeDir * sideWidth),
+            zMax: Math.max(zHinge, zHinge + hingeDir * sideWidth),
+            variable: meta.road ? `v.rf_bd${dIndex + 1}` : `v.rf_door_${flank}`,
+            logicalOuter: `door_r${unitIndex}_a`,
+            logicalInner: `door_r${unitIndex}_b`,
+            needsInner: panels >= 2,
+            defaultOuter: `door_r${unitIndex}_a`,
+            defaultInner: `door_r${unitIndex}_b`,
+          });
+        });
+      } else {
+        const leaves = doorway.leaves ?? 1;
+        for (let i = 0; i < leaves; i++) {
+          unitIndex += 1;
+          const leafWidth = cfg.aperture / leaves;
+          let hingeDir = 1;
+          let zHinge = zc - cfg.aperture / 2;
+          if (leaves === 2 && i === 1) {
+            hingeDir = -1;
+            zHinge = zc + cfg.aperture / 2;
+          }
+          const zCenter = zHinge + hingeDir * leafWidth / 2;
+          units.push({
+            index: unitIndex,
+            doorwayIndex: dIndex,
+            doorwayNumber: dIndex + 1,
+            style: cfg.doorStyle,
+            folding: false,
+            panels: 1,
+            groupIndex: i,
+            leafIndex: i,
+            flank,
+            side: flank,
+            sideX,
+            xIn,
+            sideSign,
+            zCenterDoor: zc,
+            zCenter,
+            zHinge,
+            leafWidth,
+            hingeDir,
+            zMin: Math.min(zHinge, zHinge + hingeDir * leafWidth),
+            zMax: Math.max(zHinge, zHinge + hingeDir * leafWidth),
+            variable: meta.road ? `v.rf_bd${dIndex + 1}` : `v.rf_door_${flank}`,
+            logicalOuter: `door_r${unitIndex}_a`,
+            logicalInner: `door_r${unitIndex}_b`,
+            needsInner: true,
+            defaultOuter: `door_r${unitIndex}_a`,
+            defaultInner: `door_r${unitIndex}_b`,
+          });
+        }
+      }
+      if (meta.road) {
+        doorways[dIndex] = {
+          index: dIndex,
+          number: doorway.number,
+          zCenter: zc,
+          segment: doorway.segment,
+          totalPanels: doorway.totalPanels,
+        };
+      } else {
+        doorways[dIndex][flank] = zc;
+      }
+    });
   }
-
   const poles = meta.trolley
     ? (() => {
         const zMount = round(-Math.min(1.2, cfg.length * 0.08), 3);
@@ -511,150 +647,351 @@ export function computeLayout(cfg) {
         const x = round(cfg.width * 0.12, 3);
         const y = round(cfg.height + 0.04, 3);
         return {
-          zMount,
-          zTip,
-          y,
+          zMount, zTip, y,
           left: { x, y, z: zMount },
           right: { x: -x, y, z: zMount },
         };
       })()
     : null;
-
-  return { meta, bodyBottom, halfW, halfL, doorMargin, doorZs, roadDoors, railDoors, poles };
-}
-
-/** Exact core bus door animation, returns transformed leaf corners in model blocks. */
-export function busLeafPolygon(cfg, door, open) {
-  const p = clamp(open, 0, 1);
-  const sign = door.sign;
-  const folding = cfg.doorStyle === 'folding' ? 1 : 0;
-  const swinging = cfg.doorStyle === 'swinging' ? 1 : 0;
-  const sliding = cfg.doorStyle === 'sliding' ? 1 : 0;
-  const plug = cfg.doorStyle === 'plug' ? 1 : 0;
-  const swingDir = 1 - 2 * (cfg.inward ? 1 : 0);
-  const hinge = door.hinge;
-  const outerRot = p * hinge * (
-    folding * -90 * sign * cfg.fold +
-    swinging * -60 * sign * swingDir
-  );
-  const innerRot = p * hinge * (
-    folding * 170 * sign * cfg.fold +
-    swinging * 150 * sign * swingDir
-  );
-  const posX = -sign * cfg.reach * p * swinging * swingDir +
-    -sign * cfg.reach * clamp(p * 4, 0, 1) * plug;
-  const posZ = cfg.aperture * p * (sliding + plug) * hinge;
-
-  const pivotA = { x: door.sideX, z: door.hingeZ };
-  const pivotB = { x: door.sideX, z: door.zCenter };
-  const half = door.width / 2;
-  // Closed leaf lies from zCenter - width/2 to zCenter + width/2 on the side.
-  const thickness = 0.06;
-  const corners = [
-    [door.sideX - thickness, door.zCenter - half],
-    [door.sideX + thickness, door.zCenter - half],
-    [door.sideX + thickness, door.zCenter + half],
-    [door.sideX - thickness, door.zCenter + half],
-  ];
-  const rotate = (x, z, angle, pivot) => {
-    const a = (angle * Math.PI) / 180;
-    const c = Math.cos(a);
-    const s = Math.sin(a);
-    const dx = x - pivot.x;
-    const dz = z - pivot.z;
-    // Bedrock +Y takes +Z towards +X (checked on Skoda/doors device rounds).
-    return [pivot.x + c * dx + s * dz, pivot.z - s * dx + c * dz];
+  return {
+    meta, parsed, folding, bodyBottom, halfW, halfL, doorMargin, doorZs, doorways, units, poles, flanks,
   };
-  return corners.map(([x, z]) => {
-    let [bx, bz] = rotate(x, z, innerRot, pivotB);
-    let [ax, az] = rotate(bx, bz, outerRot, pivotA);
-    return [round(ax + posX, 4), round(az + posZ, 4)];
-  });
 }
 
-/** Exact core train door animation, returns leaves in model blocks. */
-export function trainDoorLeaves(cfg, layout, open) {
-  const p = clamp(open, 0, 1);
-  const plug = cfg.doorStyle === 'plug' ? 1 : 0;
-  const depth = plug ? cfg.plugDepth : 0;
-  const phase = depth > 0 ? 0.3 : 0;
-  const out = depth * clamp(p / Math.max(phase, 0.001), 0, 1);
-  const slide = cfg.doorTravel * clamp((p - phase) / Math.max(1 - phase, 0.001), 0, 1);
-  const halfH = cfg.doorTravel / 2;
-  const thickness = 0.06;
-  const leaves = [];
-  for (const door of layout.railDoors) {
-    const left = door.side === 'left';
-    const sideX = door.sideX;
-    const xOut = left ? out : -out;
-    const leafDefs = left
-      ? [
-          { hand: 'll', zc: door.zCenter + halfH, dz: slide },
-          { hand: 'lr', zc: door.zCenter - halfH, dz: -slide },
-        ]
-      : [
-          { hand: 'rl', zc: door.zCenter - halfH, dz: -slide },
-          { hand: 'rr', zc: door.zCenter + halfH, dz: slide },
-        ];
-    for (const leaf of leafDefs) {
-      const z = leaf.zc + leaf.dz;
-      leaves.push({
-        side: door.side,
-        hand: leaf.hand,
-        corners: [
-          [sideX + xOut - thickness, z - halfH],
-          [sideX + xOut + thickness, z - halfH],
-          [sideX + xOut + thickness, z + halfH],
-          [sideX + xOut - thickness, z + halfH],
-        ],
+/** Logical bones required for animation and preview mapping. */
+export function requiredBones(cfg, layout) {
+  const meta = layout.meta;
+  const list = [];
+  for (const unit of layout.units) {
+    const label = `двер${unit.doorwayNumber} · ${unit.folding ? (unit.groupIndex === 0 ? 'A' : 'B') : 'створка ' + (unit.leafIndex + 1)}`;
+    list.push({
+      logical: unit.logicalOuter,
+      defaultName: unit.defaultOuter,
+      kind: 'door',
+      group: `Двери`,
+      label: `${label} — рычаг/петля`,
+      optional: false,
+      unit,
+    });
+    if (unit.needsInner) {
+      list.push({
+        logical: unit.logicalInner,
+        defaultName: unit.defaultInner,
+        kind: 'door',
+        group: `Двери`,
+        label: `${label} — полотно/внутренняя ширма`,
+        optional: false,
+        unit,
       });
     }
   }
-  return leaves;
+  if (meta.road) {
+    for (const [logical, label] of [
+      ['wheel_fl', 'Переднее левое колесо'],
+      ['wheel_fr', 'Переднее правое колесо'],
+      ['wheel_bl', 'Заднее левое колесо'],
+      ['wheel_br', 'Заднее правое колесо'],
+    ]) {
+      list.push({ logical, defaultName: logical, kind: 'wheel', group: 'Колёса', label, optional: true });
+    }
+  }
+  if (meta.trolley) {
+    for (const [logical, label] of [
+      ['pole_l', 'Левая штанга — поворот'],
+      ['pole_l_arm', 'Левая штанга — наклон'],
+      ['pole_r', 'Правая штанга — поворот'],
+      ['pole_r_arm', 'Правая штанга — наклон'],
+    ]) {
+      list.push({ logical, defaultName: logical, kind: 'pole', group: 'Штанги', label, optional: true });
+    }
+  }
+  if (cfg.articulated) {
+    list.push({
+      logical: 'articulation',
+      defaultName: 'articulation',
+      kind: 'articulation',
+      group: 'Гармошка',
+      label: 'Кость гармошки / прицепа',
+      optional: false,
+    });
+  }
+  return list;
 }
+
+export function autoMapBones(cfg, layout, boneNames) {
+  const names = new Set(boneNames ?? []);
+  const mapping = {};
+  for (const item of requiredBones(cfg, layout)) {
+    if (names.has(item.defaultName)) mapping[item.logical] = item.defaultName;
+    else if (names.has(item.logical)) mapping[item.logical] = item.logical;
+    else mapping[item.logical] = '';
+  }
+  return mapping;
+}
+
+function mergeMapping(required, modelBones, rawMapping) {
+  const names = new Set(modelBones ?? []);
+  const mapping = {};
+  for (const item of required) {
+    const candidate = rawMapping && typeof rawMapping[item.logical] === 'string'
+      ? rawMapping[item.logical]
+      : '';
+    if (candidate && names.has(candidate)) mapping[item.logical] = candidate;
+    else if (names.has(item.defaultName)) mapping[item.logical] = item.defaultName;
+    else if (names.has(item.logical)) mapping[item.logical] = item.logical;
+    else mapping[item.logical] = '';
+  }
+  return mapping;
+}
+
+/** Numeric motion of one door unit at progress 0..1 (used by preview). */
+export function unitMotion(cfg, layout, unit, open) {
+  const p = clamp(open, 0, 1);
+  const meta = layout.meta;
+  if (unit.folding) {
+    const inwardSign = cfg.inward ? 1 : -1;
+    const outerAngle = 90 * unit.xIn * unit.hingeDir * inwardSign * cfg.fold;
+    const innerAngle = 180 * cfg.fold;
+    return {
+      outer: { rotY: p * outerAngle, posX: 0, posZ: 0 },
+      inner: unit.needsInner ? { rotY: p * innerAngle } : null,
+    };
+  }
+  const sign = unit.sideSign;
+  const swing = cfg.doorStyle === 'swinging' ? 1 : 0;
+  const sliding = cfg.doorStyle === 'sliding' ? 1 : 0;
+  const plug = cfg.doorStyle === 'plug' ? 1 : 0;
+  const swingDir = 1 - 2 * (cfg.inward ? 1 : 0);
+  const hinge = unit.hingeDir;
+  const reach = meta.road ? cfg.reach : cfg.reach;
+  const outerRot = p * hinge * (-60 * sign * swingDir) * swing;
+  const innerRot = p * hinge * (150 * sign * swingDir) * swing;
+  const posX = -sign * reach * p * swing * swingDir - sign * reach * clamp(p * 4, 0, 1) * plug;
+  const posZ = unit.leafWidth * p * (sliding + plug) * hinge;
+  return {
+    outer: { rotY: outerRot, posX: posX * 16, posZ: posZ * 16 },
+    inner: { rotY: innerRot },
+  };
+}
+
+/** Build expressions for a unit; coefficients come from the same formulas as unitMotion. */
+function unitExpressions(cfg, layout, unit) {
+  const v = unit.variable;
+  const meta = layout.meta;
+  if (unit.folding) {
+    const inwardSign = cfg.inward ? 1 : -1;
+    const outerAngle = 90 * unit.xIn * unit.hingeDir * inwardSign * cfg.fold;
+    const innerAngle = 180 * cfg.fold;
+    const outer = { rotation: [0, `${v} * ${round(outerAngle, 3)}`, 0] };
+    const inner = unit.needsInner ? { rotation: [0, `${v} * ${round(innerAngle, 3)}`, 0] } : null;
+    return { outer, inner };
+  }
+  const sign = unit.sideSign;
+  const swing = cfg.doorStyle === 'swinging' ? 1 : 0;
+  const sliding = cfg.doorStyle === 'sliding' ? 1 : 0;
+  const plug = cfg.doorStyle === 'plug' ? 1 : 0;
+  const swingDir = 1 - 2 * (cfg.inward ? 1 : 0);
+  const hinge = unit.hingeDir;
+  const reach = cfg.reach;
+  const outerRot = hinge * (-60 * sign * swingDir) * swing;
+  const innerRot = hinge * (150 * sign * swingDir) * swing;
+  const posXTerms = [];
+  if (swing) posXTerms.push(`${v} * ${round(-16 * sign * reach * swingDir, 3)}`);
+  if (plug) posXTerms.push(`math.clamp(${v} * 4, 0, 1) * ${round(-16 * sign * reach, 3)}`);
+  const posXExpr = posXTerms.length === 0 ? '0' : posXTerms.join(' + ');
+  const posZCoef = round(16 * unit.leafWidth * (sliding + plug) * hinge, 3);
+  const posZExpr = posZCoef === 0 ? '0' : `${v} * ${posZCoef}`;
+  const outer = { rotation: [0, `${v} * ${round(outerRot, 3)}`, 0] };
+  if (posXTerms.length > 0 || posZCoef !== 0) outer.position = [posXExpr, 0, posZExpr];
+  const inner = { rotation: [0, `${v} * ${round(innerRot, 3)}`, 0] };
+  return { outer, inner };
+}
+
+export function buildDoorsAnimation(cfg, layout, mapping) {
+  const meta = layout.meta;
+  const ns = cfg.id.split(':')[0];
+  const local = cfg.id.split(':')[1];
+  const bones = {};
+  for (const unit of layout.units) {
+    const exp = unitExpressions(cfg, layout, unit);
+    const outerName = mapping[unit.logicalOuter];
+    if (outerName) bones[outerName] = exp.outer;
+    if (exp.inner) {
+      const innerName = mapping[unit.logicalInner];
+      if (innerName) bones[innerName] = exp.inner;
+    }
+  }
+  if (meta.trolley) {
+    const map = (logical) => mapping[logical] || '';
+    const l = map('pole_l');
+    const la = map('pole_l_arm');
+    const r = map('pole_r');
+    const ra = map('pole_r_arm');
+    if (l) bones[l] = { rotation: [0, 'v.rf_tly_l', 0] };
+    if (la) bones[la] = { rotation: ['-v.rf_tlp_l', 0, 0] };
+    if (r) bones[r] = { rotation: [0, 'v.rf_tly_r', 0] };
+    if (ra) bones[ra] = { rotation: ['-v.rf_tlp_r', 0, 0] };
+  }
+  if (cfg.articulated) {
+    const art = mapping.articulation;
+    if (art) bones[art] = { rotation: [0, 'v.rf_art', 0] };
+  }
+  return {
+    format_version: '1.10.0',
+    animations: {
+      [`animation.${ns}.${local}.doors`]: { loop: true, bones },
+    },
+  };
+}
+
+export function buildWheelsAnimation(cfg, layout, mapping) {
+  if (!layout.meta.road) return null;
+  const ns = cfg.id.split(':')[0];
+  const local = cfg.id.split(':')[1];
+  const bones = {};
+  for (const logical of ['wheel_fl', 'wheel_fr', 'wheel_bl', 'wheel_br']) {
+    const actual = mapping[logical];
+    if (!actual) continue;
+    const steer = logical === 'wheel_fl' || logical === 'wheel_fr';
+    bones[actual] = { rotation: ['v.rf_spin', steer ? '-v.rf_steer' : 0, 0] };
+  }
+  if (Object.keys(bones).length === 0) return null;
+  return {
+    format_version: '1.10.0',
+    animations: {
+      [`animation.${ns}.${local}.wheels`]: { loop: true, bones },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Geometry parsing, bounds and upload sanitising
+// ---------------------------------------------------------------------------
+
+export function geometryMain(geometry) {
+  if (!geometry || !Array.isArray(geometry['minecraft:geometry'])) return null;
+  return geometry['minecraft:geometry'][0] ?? null;
+}
+
+export function geometryBoneNames(geometry) {
+  const main = geometryMain(geometry);
+  if (!main || !Array.isArray(main.bones)) return [];
+  return main.bones.map((b) => b.name).filter((n) => typeof n === 'string');
+}
+
+export function geometryStats(geometry) {
+  const main = geometryMain(geometry);
+  if (!main) return null;
+  const bones = Array.isArray(main.bones) ? main.bones : [];
+  let cubes = 0;
+  let polys = 0;
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (const bone of bones) {
+    if (Array.isArray(bone.cubes)) cubes += bone.cubes.length;
+    for (const cube of bone.cubes ?? []) {
+      const o = cube.origin ?? [0, 0, 0];
+      const s = cube.size ?? [0, 0, 0];
+      for (const sx of [o[0], o[0] + s[0]]) {
+        for (const sy of [o[1], o[1] + s[1]]) {
+          for (const sz of [o[2], o[2] + s[2]]) {
+            minX = Math.min(minX, sx); maxX = Math.max(maxX, sx);
+            minY = Math.min(minY, sy); maxY = Math.max(maxY, sy);
+            minZ = Math.min(minZ, sz); maxZ = Math.max(maxZ, sz);
+          }
+        }
+      }
+    }
+    const pm = bone.poly_mesh;
+    if (pm && Array.isArray(pm.positions)) {
+      polys += Array.isArray(pm.polys) ? pm.polys.length : 0;
+      for (const p of pm.positions) {
+        minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]);
+        minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]);
+        minZ = Math.min(minZ, p[2]); maxZ = Math.max(maxZ, p[2]);
+      }
+    }
+  }
+  const hasBounds = Number.isFinite(minX);
+  return {
+    bones: bones.length,
+    cubes,
+    polys,
+    identifier: main.description?.identifier ?? '',
+    textureWidth: main.description?.texture_width ?? 64,
+    textureHeight: main.description?.texture_height ?? 64,
+    bounds: hasBounds ? {
+      min: [minX, minY, minZ],
+      max: [maxX, maxY, maxZ],
+      size: [(maxX - minX) / 16, (maxY - minY) / 16, (maxZ - minZ) / 16],
+    } : null,
+  };
+}
+
+export function parseGeoJsonText(text) {
+  try {
+    const data = JSON.parse(text);
+    const main = geometryMain(data);
+    if (!main || !Array.isArray(main.bones)) {
+      return { ok: false, error: 'В файле нет minecraft:geometry[0].bones — это не модель Bedrock .geo.json.' };
+    }
+    return { ok: true, geometry: data, stats: geometryStats(data) };
+  } catch (error) {
+    return { ok: false, error: `Не удалось разобрать JSON модели: ${error.message}` };
+  }
+}
+
+export function sanitizeGeometry(geometry, cfg) {
+  const geoId = `geometry.${cfg.id.replace(':', '.')}`;
+  const list = geometry['minecraft:geometry'];
+  const first = list[0];
+  return {
+    ...geometry,
+    'minecraft:geometry': [
+      {
+        ...first,
+        description: {
+          ...(first.description ?? {}),
+          identifier: geoId,
+        },
+      },
+      ...list.slice(1),
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Procedural texture / icon PNG writer (no DOM/canvas)
+// ---------------------------------------------------------------------------
 
 function hexToRgb(hex) {
   const value = hex.replace('#', '');
-  return [
-    parseInt(value.slice(0, 2), 16),
-    parseInt(value.slice(2, 4), 16),
-    parseInt(value.slice(4, 6), 16),
-  ];
+  return [parseInt(value.slice(0, 2), 16), parseInt(value.slice(2, 4), 16), parseInt(value.slice(4, 6), 16)];
 }
-
 function mixRgb(a, b, t) {
-  return [
-    Math.round(a[0] + (b[0] - a[0]) * t),
-    Math.round(a[1] + (b[1] - a[1]) * t),
-    Math.round(a[2] + (b[2] - a[2]) * t),
-  ];
+  return [Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t), Math.round(a[2] + (b[2] - a[2]) * t)];
 }
-
 function rgbaAt(x, y, cfg) {
   const body = hexToRgb(cfg.bodyColor);
   const accent = hexToRgb(cfg.accentColor);
   const windowCol = [34, 48, 64];
   const dark = [27, 30, 36];
-  // 64x64 atlas quadrants: body (0..32), windows (32..64 x 0..32),
-  // doors (0..32 x 32..64), dark/wheels (32..64 x 32..64).
   if (x < 32 && y < 32) {
     const shade = y < 5 ? 1.18 : y > 26 ? 0.82 : 1;
     const c = body.map((v) => clamp(Math.round(v * shade), 0, 255));
-    // thin roof highlight line
     if (y === 4) return [...mixRgb(c, [255, 255, 255], 0.25), 255];
     return [...c, 255];
   }
   if (x >= 32 && y < 32) {
     const lx = x - 32;
-    const ly = y;
-    if (ly < 4 || ly > 27) return [...mixRgb(body, [0, 0, 0], 0.25), 255];
+    if (y < 4 || y > 27) return [...mixRgb(body, [0, 0, 0], 0.25), 255];
     if (lx % 16 === 0 || lx === 31) return [...mixRgb(windowCol, [255, 255, 255], 0.35), 255];
-    if (ly === 5) return [...mixRgb(windowCol, [255, 255, 255], 0.25), 255];
+    if (y === 5) return [...mixRgb(windowCol, [255, 255, 255], 0.25), 255];
     return [...windowCol, 255];
   }
   if (x < 32 && y >= 32) {
-    const ly = y - 32;
     const lx = x;
+    const ly = y - 32;
     if (lx < 2 || lx > 29 || ly < 2 || ly > 29) return [...mixRgb(accent, [0, 0, 0], 0.38), 255];
     if (ly > 18 && ly < 26) return [...mixRgb(windowCol, accent, 0.15), 255];
     if (ly === 10) return [...mixRgb(accent, [255, 255, 255], 0.35), 255];
@@ -684,8 +1021,7 @@ export function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0;
 }
 function adler32(bytes) {
-  let a = 1;
-  let b = 0;
+  let a = 1, b = 0;
   for (let i = 0; i < bytes.length; i++) {
     a = (a + bytes[i]) % 65521;
     b = (b + a) % 65521;
@@ -707,11 +1043,8 @@ function u32be(value) {
 }
 function pngChunk(type, data) {
   const name = new TextEncoder().encode(type);
-  const length = u32be(data.length);
-  const crc = u32be(crc32(concatBytes([name, data])));
-  return concatBytes([length, name, data, crc]);
+  return concatBytes([u32be(data.length), name, data, u32be(crc32(concatBytes([name, data])))]);
 }
-/** Minimal lossless PNG writer (RGBA, stored deflate blocks). */
 export function encodePng(width, height, rgba) {
   const raw = new Uint8Array(height * (1 + width * 4));
   for (let y = 0; y < height; y++) {
@@ -727,15 +1060,8 @@ export function encodePng(width, height, rgba) {
     blocks.push(raw.subarray(pos, pos + size));
     pos += size;
   }
-  const zlib = concatBytes([
-    new Uint8Array([0x78, 0x01]),
-    ...blocks,
-    u32be(adler32(raw)),
-  ]);
-  const ihdr = concatBytes([
-    u32be(width), u32be(height),
-    new Uint8Array([8, 6, 0, 0, 0]),
-  ]);
+  const zlib = concatBytes([new Uint8Array([0x78, 0x01]), ...blocks, u32be(adler32(raw))]);
+  const ihdr = concatBytes([u32be(width), u32be(height), new Uint8Array([8, 6, 0, 0, 0])]);
   return concatBytes([
     new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
     pngChunk('IHDR', ihdr),
@@ -751,10 +1077,7 @@ export function buildTexturePng(cfg) {
     for (let x = 0; x < size; x++) {
       const [r, g, b, a] = rgbaAt(x, y, cfg);
       const off = (y * size + x) * 4;
-      data[off] = r;
-      data[off + 1] = g;
-      data[off + 2] = b;
-      data[off + 3] = a;
+      data[off] = r; data[off + 1] = g; data[off + 2] = b; data[off + 3] = a;
     }
   }
   return encodePng(size, size, data);
@@ -768,10 +1091,7 @@ function putRect(data, size, x0, y0, w, h, rgb) {
   for (let y = y1; y < y2; y++) {
     for (let x = x1; x < x2; x++) {
       const off = (y * size + x) * 4;
-      data[off] = rgb[0];
-      data[off + 1] = rgb[1];
-      data[off + 2] = rgb[2];
-      data[off + 3] = 255;
+      data[off] = rgb[0]; data[off + 1] = rgb[1]; data[off + 2] = rgb[2]; data[off + 3] = 255;
     }
   }
 }
@@ -781,10 +1101,7 @@ function putCircle(data, size, cx, cy, r, rgb) {
       if (x < 0 || y < 0 || x >= size || y >= size) continue;
       if ((x - cx) ** 2 + (y - cy) ** 2 > r * r) continue;
       const off = (y * size + x) * 4;
-      data[off] = rgb[0];
-      data[off + 1] = rgb[1];
-      data[off + 2] = rgb[2];
-      data[off + 3] = 255;
+      data[off] = rgb[0]; data[off + 1] = rgb[1]; data[off + 2] = rgb[2]; data[off + 3] = 255;
     }
   }
 }
@@ -803,17 +1120,13 @@ export function buildIconPng(cfg) {
   for (let x = 0; x < size; x += 16) putRect(data, size, x, 0, 1, size, grid);
   const cls = cfg.vehicleClass;
   const isRail = cls === 'tram' || cls === 'train';
-  // rails / road
   if (isRail) {
     putRect(data, size, 18, 104, 92, 4, dark);
     putRect(data, size, 18, 113, 92, 4, dark);
     for (let x = 22; x < 108; x += 14) putRect(data, size, x, 108, 5, 5, [95, 74, 52]);
   } else {
     putRect(data, size, 10, 101, 108, 10, [75, 85, 96]);
-    putRect(data, size, 22, 103, 12, 2, [200, 200, 200]);
-    putRect(data, size, 46, 103, 12, 2, [200, 200, 200]);
-    putRect(data, size, 70, 103, 12, 2, [200, 200, 200]);
-    putRect(data, size, 94, 103, 12, 2, [200, 200, 200]);
+    for (let x = 22; x < 100; x += 24) putRect(data, size, x, 103, 12, 2, [200, 200, 200]);
   }
   if (cls === 'trolleybus') {
     putRect(data, size, 38, 14, 3, 34, [215, 220, 225]);
@@ -824,7 +1137,6 @@ export function buildIconPng(cfg) {
     putRect(data, size, 62, 18, 3, 26, [215, 220, 225]);
     putRect(data, size, 47, 18, 33, 3, [215, 220, 225]);
   }
-  // body front
   putRect(data, size, 22, 36, 84, 58, body);
   putRect(data, size, 28, 44, 72, 24, windowCol);
   putRect(data, size, 34, 48, 25, 16, [62, 88, 115]);
@@ -833,37 +1145,29 @@ export function buildIconPng(cfg) {
   putRect(data, size, 30, 86, 14, 6, [255, 228, 150]);
   putRect(data, size, 84, 86, 14, 6, [255, 228, 150]);
   putRect(data, size, 24, 92, 80, 4, mixRgb(body, [0, 0, 0], 0.35));
-  // wheels
   putRect(data, size, 30, 92, 15, 12, dark);
   putRect(data, size, 83, 92, 15, 12, dark);
   putCircle(data, size, 37, 98, 4, [130, 138, 148]);
   putCircle(data, size, 91, 98, 4, [130, 138, 148]);
-  // headlight dots / class marker
   putCircle(data, size, 32, 83, 2, [255, 240, 190]);
   putCircle(data, size, 96, 83, 2, [255, 240, 190]);
   return encodePng(size, size, data);
 }
 
 // ---------------------------------------------------------------------------
-// Manifest, entity, geometry and script builders
+// JSON with Bedrock float literals
 // ---------------------------------------------------------------------------
 
 class FloatLit {
-  constructor(value) {
-    this.value = value;
-  }
+  constructor(value) { this.value = value; }
 }
-function F(value) {
-  return new FloatLit(value);
-}
-/** JSON writer that preserves `0.0` for Bedrock float properties. */
+function F(value) { return new FloatLit(value); }
+
 export function jsonText(value, indent = 0) {
   if (value instanceof FloatLit) {
-    const text = Number.isInteger(value.value) ? `${value.value}.0` : String(value.value);
-    return text;
+    return Number.isInteger(value.value) ? `${value.value}.0` : String(value.value);
   }
-  if (value === null) return 'null';
-  if (value === undefined) return 'null';
+  if (value === null || value === undefined) return 'null';
   if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '0';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof value === 'string') return JSON.stringify(value);
@@ -872,9 +1176,7 @@ export function jsonText(value, indent = 0) {
   if (Array.isArray(value)) {
     if (value.length === 0) return '[]';
     const short = value.every((v) => !(v && typeof v === 'object'));
-    if (short && value.length <= 8) {
-      return `[${value.map((v) => jsonText(v, 0)).join(', ')}]`;
-    }
+    if (short && value.length <= 8) return `[${value.map((v) => jsonText(v, 0)).join(', ')}]`;
     return `[\n${value.map((v) => `${childPad}${jsonText(v, indent + 1)}`).join(',\n')}\n${pad}]`;
   }
   const keys = Object.keys(value).filter((k) => value[k] !== undefined);
@@ -883,24 +1185,171 @@ export function jsonText(value, indent = 0) {
 }
 
 function floatProp(min, max, fallback = 0) {
-  return {
-    type: 'float',
-    range: [F(min), F(max)],
-    default: F(fallback),
-    client_sync: true,
-  };
+  return { type: 'float', range: [F(min), F(max)], default: F(fallback), client_sync: true };
 }
 function boolProp(fallback = false) {
   return { type: 'bool', default: Boolean(fallback), client_sync: true };
 }
 
-function doorHinges(cfg) {
-  return Array.from({ length: cfg.doorCount }, () => 1);
+// ---------------------------------------------------------------------------
+// Placeholder geometry (used until a real .geo.json is uploaded)
+// ---------------------------------------------------------------------------
+
+const FACE_UVS = {
+  body: [0, 0, 32, 32],
+  window: [32, 0, 32, 32],
+  door: [0, 32, 32, 32],
+  dark: [32, 32, 32, 32],
+};
+function cube(origin, size, region = 'body') {
+  const [u, v, w, h] = FACE_UVS[region];
+  const uv = {};
+  for (const face of ['north', 'south', 'east', 'west', 'up', 'down']) {
+    uv[face] = { uv: [u, v], uv_size: [w, h] };
+  }
+  return { origin: origin.map((n) => round(n, 2)), size: size.map((n) => round(n, 2)), uv };
 }
 
-function buildBusDefinition(cfg) {
-  const meta = CLASSES[cfg.vehicleClass];
-  const hingeArr = doorHinges(cfg);
+export function buildPlaceholderGeometry(cfg, layout = computeLayout(cfg)) {
+  const meta = layout.meta;
+  const W = cfg.width;
+  const L = cfg.length;
+  const H = cfg.height;
+  const bottom = layout.bodyBottom;
+  const bodyCubes = [];
+  bodyCubes.push(cube([-W * 8, bottom * 16, -L * 8], [W * 16, (H - bottom) * 16, L * 16], 'body'));
+  if (L > 2.2) {
+    const winY0 = (H * 0.56) * 16;
+    const winH = (H * 0.24) * 16;
+    const winZ0 = (-L / 2 + 0.35) * 16;
+    const winLen = (L - 0.7) * 16;
+    bodyCubes.push(cube([W * 8, winY0, winZ0], [0.8, winH, winLen], 'window'));
+    bodyCubes.push(cube([-W * 8 - 0.8, winY0, winZ0], [0.8, winH, winLen], 'window'));
+  }
+  if (meta.road) {
+    bodyCubes.push(cube([-W * 6, Math.max(0.1, bottom - 0.16) * 16, -L * 7], [W * 12, 0.16 * 16, L * 14], 'dark'));
+  } else {
+    for (const z of [-L * 0.27, L * 0.27]) {
+      bodyCubes.push(cube([-W * 6, 0.08 * 16, z * 16 - 2.2 * 16], [W * 12, 0.38 * 16, 4.4 * 16], 'dark'));
+    }
+  }
+  const bones = [
+    { name: 'root', pivot: [0, 0, 0] },
+    { name: 'body', parent: 'root', pivot: [0, 0, 0], cubes: bodyCubes },
+  ];
+  const doorY0 = (bottom + 0.04) * 16;
+  const doorTop = (H - 0.08) * 16;
+  const doorH = Math.max(1, doorTop - doorY0);
+  const doorMidY = (doorY0 + doorTop) / 2;
+
+  if (meta.road) {
+    for (const [name, xSign] of [['wheel_fl', 1], ['wheel_fr', -1], ['wheel_bl', 1], ['wheel_br', -1]]) {
+      const front = name.includes('_f') ? -1 : 1;
+      const wx = (xSign * cfg.trackWidth / 2) * 16;
+      const wz = (front * cfg.wheelbase / 2) * 16;
+      const wy = cfg.wheelRadius * 16;
+      const thick = Math.max(3, Math.min(0.32 * 16, cfg.width * 1.2));
+      const diam = cfg.wheelRadius * 2 * 16;
+      bones.push({
+        name,
+        parent: 'root',
+        pivot: [round(wx, 2), round(wy, 2), round(wz, 2)],
+        cubes: [cube([wx - thick / 2, wy - diam / 2, wz - diam / 2], [thick, diam, diam], 'dark')],
+      });
+    }
+  }
+  for (const unit of layout.units) {
+    const sidePx = unit.sideX * 16;
+    const x0 = unit.side === 'left' ? sidePx : sidePx - 1.2;
+    if (unit.folding) {
+      const z0 = unit.zHinge * 16;
+      const z1 = unit.zJunction * 16;
+      const length = Math.abs(z1 - z0);
+      const outerCube = cube([x0, doorY0, Math.min(z0, z1)], [1.2, doorH, length], 'door');
+      bones.push({
+        name: unit.logicalOuter,
+        parent: 'body',
+        pivot: [round(sidePx, 2), round(doorMidY, 2), round(z0, 2)],
+        cubes: [outerCube],
+      });
+      if (unit.panels >= 2) {
+        const z2 = z1 + unit.hingeDir * unit.leafWidth * 16;
+        const innerCube = cube([x0, doorY0, Math.min(z1, z2)], [1.2, doorH, Math.abs(z2 - z1)], 'door');
+        bones.push({
+          name: unit.logicalInner,
+          parent: unit.logicalOuter,
+          pivot: [round(sidePx, 2), round(doorMidY, 2), round(z1, 2)],
+          cubes: [innerCube],
+        });
+      } else if (unit.needsInner) {
+        bones.push({ name: unit.logicalInner, parent: unit.logicalOuter, pivot: [round(sidePx, 2), round(doorMidY, 2), round(z1, 2)] });
+      }
+    } else {
+      const hingePx = unit.zHinge * 16;
+      const zA = Math.min(unit.zMin, unit.zMax) * 16;
+      const zB = Math.max(unit.zMin, unit.zMax) * 16;
+      const centerPx = unit.zCenter * 16;
+      const leafCube = cube([x0, doorY0, zA], [1.2, doorH, zB - zA], 'door');
+      bones.push({
+        name: unit.logicalOuter,
+        parent: 'body',
+        pivot: [round(sidePx, 2), round(doorMidY, 2), round(hingePx, 2)],
+      });
+      bones.push({
+        name: unit.logicalInner,
+        parent: unit.logicalOuter,
+        pivot: [round(sidePx, 2), round(doorMidY, 2), round(centerPx, 2)],
+        cubes: [leafCube],
+      });
+    }
+  }
+  if (cfg.articulated) {
+    bones.push({ name: 'articulation', parent: 'body', pivot: [0, 0, 0] });
+  }
+  if (layout.poles) {
+    const poleLen = Math.max(0.5, layout.poles.zTip - layout.poles.zMount);
+    for (const side of ['left', 'right']) {
+      const base = layout.poles[side];
+      const px = base.x * 16;
+      const py = base.y * 16;
+      const pz = base.z * 16;
+      const name = `pole_${side[0]}`;
+      const arm = `${name}_arm`;
+      bones.push({ name, parent: 'body', pivot: [round(px, 2), round(py, 2), round(pz, 2)] });
+      bones.push({
+        name: arm,
+        parent: name,
+        pivot: [round(px, 2), round(py, 2), round(pz, 2)],
+        cubes: [cube([px - 0.6, py - 0.6, pz], [1.2, 1.2, poleLen * 16], 'window')],
+      });
+    }
+  }
+  return {
+    format_version: '1.12.0',
+    'minecraft:geometry': [
+      {
+        description: {
+          identifier: `geometry.${cfg.id.replace(':', '.')}`,
+          texture_width: 64,
+          texture_height: 64,
+          visible_bounds_width: round(Math.max(cfg.width, cfg.length) + 2, 1),
+          visible_bounds_height: round(cfg.height + 2, 1),
+          visible_bounds_offset: [0, round(cfg.height / 2, 1), 0],
+        },
+        bones,
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Entity / client / script / manifest builders
+// ---------------------------------------------------------------------------
+
+function buildBusDefinition(cfg, layout) {
+  const meta = layout.meta;
+  const parsed = layout.parsed;
+  const doorwayCount = Math.max(1, parsed.doorways.length || 1);
   const sounds = cfg.soundsMode === 'liaz_core'
     ? {
         run: { accel: 'liazbus_a', brake: 'liazbus_b', coast: 'liazbus_n', sampleTicks: 40 },
@@ -908,21 +1357,16 @@ function buildBusDefinition(cfg) {
         doorClose: 'liazbus.door_close',
       }
     : undefined;
-  const trolley = meta.trolley
-    ? (() => {
-        const layout = computeLayout(cfg);
-        return {
-          left: { x: round(layout.poles.left.x, 4), y: round(layout.poles.left.y, 4), z: round(layout.poles.left.z, 4) },
-          right: { x: round(layout.poles.right.x, 4), y: round(layout.poles.right.y, 4), z: round(layout.poles.right.z, 4) },
-          reach: round(cfg.trolleyReach, 3),
-          wireHeight: round(cfg.wireHeight, 3),
-          wireSpacing: round(cfg.wireSpacing, 3),
-          // The studio placeholder poles are laid horizontal on the roof:
-          // zero native pitch, zero lowering angle — core lifts them to the wire.
-          nativePitch: 0,
-          loweredPitch: 0,
-        };
-      })()
+  const trolley = meta.trolley && layout.poles
+    ? {
+        left: { x: round(layout.poles.left.x, 4), y: round(layout.poles.left.y, 4), z: round(layout.poles.left.z, 4) },
+        right: { x: round(layout.poles.right.x, 4), y: round(layout.poles.right.y, 4), z: round(layout.poles.right.z, 4) },
+        reach: round(cfg.trolleyReach, 3),
+        wireHeight: round(cfg.wireHeight, 3),
+        wireSpacing: round(cfg.wireSpacing, 3),
+        nativePitch: 0,
+        loweredPitch: 0,
+      }
     : undefined;
   return {
     id: cfg.id,
@@ -952,7 +1396,7 @@ function buildBusDefinition(cfg) {
       pitchDegreesPerG: round(cfg.pitchDegreesPerG, 2),
     },
     doors: {
-      count: cfg.doorCount,
+      count: doorwayCount,
       style: cfg.doorStyle,
       openTicks: cfg.openTicks,
       closeTicks: cfg.closeTicks,
@@ -960,36 +1404,70 @@ function buildBusDefinition(cfg) {
       reach: round(cfg.reach, 3),
       inward: cfg.inward,
       fold: round(cfg.fold, 3),
-      hinges: hingeArr,
+      hinges: Array.from({ length: doorwayCount }, () => 1),
     },
     doorSide: cfg.doorSide,
     ...(cfg.standIn ? { standIn: true, floorHeight: round(cfg.floorHeight, 3) } : {}),
+    ...(cfg.articulated ? { articulated: true } : {}),
     ...(trolley ? { trolley } : {}),
     ...(sounds ? { sounds } : {}),
   };
 }
 
-function buildTrainDefinition(cfg) {
+/** Entity roles for a train/tram consist: single, front+rear or front+middle+rear. */
+export function sectionRoles(cfg) {
   const meta = CLASSES[cfg.vehicleClass];
+  const ns = cfg.id.split(':')[0];
+  const local = cfg.id.split(':')[1];
+  if (meta.road) return [{ suffix: '', role: 'single', id: cfg.id }];
+  if (cfg.sections === 'front_rear') {
+    return [
+      { suffix: '_front', role: 'front', id: `${ns}:${local}_front` },
+      { suffix: '_rear', role: 'rear', id: `${ns}:${local}_rear` },
+    ];
+  }
+  if (cfg.sections === 'front_middle_rear') {
+    return [
+      { suffix: '_front', role: 'front', id: `${ns}:${local}_front` },
+      { suffix: '_middle', role: 'middle', id: `${ns}:${local}_middle` },
+      { suffix: '_rear', role: 'rear', id: `${ns}:${local}_rear` },
+    ];
+  }
+  return [{ suffix: '', role: 'single', id: cfg.id }];
+}
+
+function buildTrainDefinition(cfg, layout) {
+  const meta = layout.meta;
+  const parsed = layout.parsed;
+  const doorwayCount = Math.max(1, parsed.doorways.length || 1);
+  const roles = sectionRoles(cfg);
+  const multiple = roles.length > 1;
+  const cars = !multiple ? cfg.cars : cfg.sections === 'front_rear' ? 2 : Math.max(3, cfg.cars);
   return {
     id: cfg.id,
     name: cfg.name,
     category: meta.category,
-    entityType: cfg.id,
+    entityType: multiple ? roles[0].id : cfg.id,
+    ...(multiple
+      ? {
+          carEntities: roles.map((r) => r.id),
+          carLengths: roles.map(() => round(cfg.length, 3)),
+        }
+      : {}),
     carLength: round(cfg.length, 3),
     carWidth: round(cfg.width, 3),
     carHeight: round(cfg.height, 3),
-    cars: cfg.cars,
+    cars,
     maxSpeedKmh: round(cfg.maxSpeedKmh, 2),
     accel: round(cfg.accel, 3),
     brake: round(cfg.brake, 3),
     curveSpeedFactor: round(cfg.curveSpeedFactor, 3),
     doors: {
-      count: cfg.doorCount,
+      count: doorwayCount,
       side: cfg.doorSide,
-      style: cfg.doorStyle,
-      travel: round(cfg.doorTravel, 3),
-      plugDepth: round(cfg.plugDepth, 3),
+      style: cfg.doorStyle === 'folding' ? 'sliding' : cfg.doorStyle,
+      travel: round(cfg.doorStyle === 'sliding' ? cfg.aperture / 2 : 0, 3),
+      plugDepth: cfg.doorStyle === 'plug' ? round(cfg.reach, 3) : 0,
       openTicks: cfg.openTicks,
       closeTicks: cfg.closeTicks,
     },
@@ -1047,13 +1525,15 @@ function controlComponents(cfg, family) {
 
 const BUS_DOOR_STYLE_CODE = { folding: 0, swinging: 1, sliding: 2, plug: 3 };
 
-function buildBusBehaviorEntity(cfg) {
+function buildBusBehaviorEntity(cfg, layout, identifier = cfg.id) {
+  const parsed = layout.parsed;
+  const count = Math.max(1, parsed.doorways.length || 1);
   const props = {};
-  for (let i = 0; i < Math.min(cfg.doorCount, 6); i++) {
+  for (let i = 0; i < Math.min(count, 6); i++) {
     props[`railflow:bus_door_${i + 1}`] = floatProp(0, 1);
     props[`railflow:bus_hinge_${i + 1}`] = floatProp(-1, 1, 1);
   }
-  props['railflow:door_style'] = floatProp(0, 3, BUS_DOOR_STYLE_CODE[cfg.doorStyle]);
+  props['railflow:door_style'] = floatProp(0, 3, BUS_DOOR_STYLE_CODE[cfg.doorStyle] ?? 0);
   props['railflow:door_aperture'] = floatProp(0, 8, round(cfg.aperture, 3));
   props['railflow:door_reach'] = floatProp(0, 8, round(cfg.reach, 3));
   props['railflow:door_fold'] = floatProp(0, 1, round(cfg.fold, 3));
@@ -1071,23 +1551,19 @@ function buildBusBehaviorEntity(cfg) {
   props['railflow:trolley_l_pitch'] = floatProp(-180, 180);
   props['railflow:trolley_r_yaw'] = floatProp(-180, 180);
   props['railflow:trolley_r_pitch'] = floatProp(-180, 180);
+  if (cfg.articulated) props['railflow:articulation'] = floatProp(-45, 45);
   return {
     format_version: '1.21.50',
     'minecraft:entity': {
-      description: {
-        identifier: cfg.id,
-        is_spawnable: false,
-        is_summonable: true,
-        properties: props,
-      },
+      description: { identifier, is_spawnable: false, is_summonable: true, properties: props },
       components: controlComponents(cfg, 'railflow_bus'),
       events: {},
     },
   };
 }
 
-function buildBusPreAnimation(doorCount) {
-  const count = Math.min(doorCount, 6);
+function buildBusPreAnimation(cfg, doorwayCount) {
+  const count = Math.max(1, Math.min(doorwayCount, 6));
   const lines = [];
   for (let i = 1; i <= count; i++) {
     lines.push(`v.rf_bd${i} = v.rf_bd${i} ?? 0;`);
@@ -1102,6 +1578,7 @@ function buildBusPreAnimation(doorCount) {
   lines.push('v.rf_tlp_l = v.rf_tlp_l ?? 0;');
   lines.push('v.rf_tly_r = v.rf_tly_r ?? 0;');
   lines.push('v.rf_tlp_r = v.rf_tlp_r ?? 0;');
+  if (cfg.articulated) lines.push('v.rf_art = v.rf_art ?? 0;');
   for (let i = 1; i <= count; i++) {
     lines.push(`v.rf_bd${i} = math.lerp(v.rf_bd${i}, q.property('railflow:bus_door_${i}'), math.min(1, q.delta_time * 8));`);
   }
@@ -1113,16 +1590,7 @@ function buildBusPreAnimation(doorCount) {
   lines.push("v.rf_tlp_l = math.lerp(v.rf_tlp_l, q.property('railflow:trolley_l_pitch'), math.min(1, q.delta_time * 6));");
   lines.push("v.rf_tly_r = math.lerp(v.rf_tly_r, q.property('railflow:trolley_r_yaw'), math.min(1, q.delta_time * 6));");
   lines.push("v.rf_tlp_r = math.lerp(v.rf_tlp_r, q.property('railflow:trolley_r_pitch'), math.min(1, q.delta_time * 6));");
-  lines.push("v.rf_style = q.property('railflow:door_style');");
-  lines.push("v.rf_aperture = q.property('railflow:door_aperture');");
-  lines.push("v.rf_reach = q.property('railflow:door_reach');");
-  lines.push("v.rf_fold = q.property('railflow:door_fold');");
-  lines.push("v.rf_inward = q.property('railflow:door_inward');");
-  lines.push('v.rf_swing_dir = 1 - 2 * v.rf_inward;');
-  lines.push('v.rf_folding = v.rf_style < 0.5 ? 1 : 0;');
-  lines.push('v.rf_swinging = (v.rf_style >= 0.5 && v.rf_style < 1.5) ? 1 : 0;');
-  lines.push('v.rf_sliding = (v.rf_style >= 1.5 && v.rf_style < 2.5) ? 1 : 0;');
-  lines.push('v.rf_plug = v.rf_style >= 2.5 ? 1 : 0;');
+  if (cfg.articulated) lines.push("v.rf_art = math.lerp(v.rf_art, q.property('railflow:articulation'), math.min(1, q.delta_time * 6));");
   lines.push("v.rf_wheel = math.mod(v.rf_wheel + q.delta_time * q.property('railflow:wheel_hz'), 1);");
   lines.push('v.rf_spin = 360 * v.rf_wheel;');
   return lines;
@@ -1158,12 +1626,12 @@ const TRAIN_PRE_ANIMATION = [
   'v.rf_roll_sway = v.rf_sway_roll_amp * 4 * v.rf_roll_sway_u * (1 - math.max(v.rf_roll_sway_u, -v.rf_roll_sway_u));',
 ];
 
-function buildTrainBehaviorEntity(cfg) {
+function buildTrainBehaviorEntity(cfg, layout, identifier = cfg.id) {
   const props = {
     'railflow:door_left': floatProp(0, 1),
     'railflow:door_right': floatProp(0, 1),
-    'railflow:door_travel': floatProp(0, 8, round(cfg.doorTravel, 3)),
-    'railflow:door_plug': floatProp(0, 8, round(cfg.doorStyle === 'plug' ? cfg.plugDepth : 0, 3)),
+    'railflow:door_travel': floatProp(0, 8, round(cfg.aperture / 2, 3)),
+    'railflow:door_plug': floatProp(0, 8, round(cfg.doorStyle === 'plug' ? cfg.reach : 0, 3)),
     'railflow:bogie_yaw': floatProp(-45, 45),
     'railflow:pitch': floatProp(-90, 90),
     'railflow:roll': floatProp(-45, 45),
@@ -1172,46 +1640,46 @@ function buildTrainBehaviorEntity(cfg) {
     'railflow:sway_lateral': floatProp(0, 0.5),
     'railflow:sway_lateral_hz': floatProp(0, 2.5),
     'railflow:sway_roll': floatProp(0, 10),
-    'railflow:sway_roll_hz': floatProp(0,2.5),
+    'railflow:sway_roll_hz': floatProp(0, 2.5),
     'railflow:sway_phase': floatProp(0, 1),
   };
   return {
     format_version: '1.21.50',
     'minecraft:entity': {
-      description: {
-        identifier: cfg.id,
-        is_spawnable: false,
-        is_summonable: true,
-        properties: props,
-      },
+      description: { identifier, is_spawnable: false, is_summonable: true, properties: props },
       components: controlComponents(cfg, 'railflow_train'),
       events: {},
     },
   };
 }
 
-function buildClientEntity(cfg) {
-  const meta = CLASSES[cfg.vehicleClass];
-  const texture = `textures/entity/${cfg.id.split(':')[0]}/${cfg.id.split(':')[1]}`;
-  const geometry = `geometry.${cfg.id.replace(':', '.')}`;
+function buildClientEntity(cfg, layout, animationFiles, identifier = cfg.id) {
+  const meta = layout.meta;
+  const ns = cfg.id.split(':')[0];
+  const local = cfg.id.split(':')[1];
+  const texture = `textures/entity/${ns}/${local}`;
+  const geometry = `geometry.${ns}.${local}`;
+  const doorwayCount = Math.max(1, layout.parsed.doorways.length || 1);
+  const doorsAnim = `animation.${ns}.${local}.doors`;
+  const wheelsAnim = `animation.${ns}.${local}.wheels`;
   if (meta.road) {
     return {
       format_version: '1.10.0',
       'minecraft:client_entity': {
         description: {
-          identifier: cfg.id,
+          identifier,
           materials: { default: 'phantom' },
           textures: { default: texture },
           geometry: { default: geometry },
           render_controllers: ['controller.render.railflow_bus'],
           animations: {
-            doors: 'animation.railflow.bus.doors',
-            wheels: 'animation.railflow.bus.wheels',
+            doors: doorsAnim,
+            ...(animationFiles.wheels ? { wheels: wheelsAnim } : {}),
             orientation: 'animation.railflow.bus.orientation',
           },
           scripts: {
-            pre_animation: buildBusPreAnimation(cfg.doorCount),
-            animate: ['doors', 'wheels', 'orientation'],
+            pre_animation: buildBusPreAnimation(cfg, doorwayCount),
+            animate: ['doors', ...(animationFiles.wheels ? ['wheels'] : []), 'orientation'],
           },
         },
       },
@@ -1221,13 +1689,13 @@ function buildClientEntity(cfg) {
     format_version: '1.10.0',
     'minecraft:client_entity': {
       description: {
-        identifier: cfg.id,
+        identifier,
         materials: { default: 'phantom' },
         textures: { default: texture },
         geometry: { default: geometry },
         render_controllers: ['controller.render.railflow_train_car'],
         animations: {
-          doors: 'animation.railflow.train_car.doors_split',
+          doors: doorsAnim,
           orientation: 'animation.railflow.train_car.orientation',
         },
         scripts: {
@@ -1239,170 +1707,7 @@ function buildClientEntity(cfg) {
   };
 }
 
-const FACE_UVS = {
-  body: [0, 0, 32, 32],
-  window: [32, 0, 32, 32],
-  door: [0, 32, 32, 32],
-  dark: [32, 32, 32, 32],
-};
-function cube(origin, size, region = 'body') {
-  const [u, v, w, h] = FACE_UVS[region];
-  const uv = {};
-  for (const face of ['north', 'south', 'east', 'west', 'up', 'down']) {
-    uv[face] = { uv: [u, v], uv_size: [w, h] };
-  }
-  return { origin: origin.map((n) => round(n, 2)), size: size.map((n) => round(n, 2)), uv };
-}
-
-function buildGeometry(cfg) {
-  const layout = computeLayout(cfg);
-  const meta = layout.meta;
-  const W = cfg.width;
-  const L = cfg.length;
-  const H = cfg.height;
-  const bottom = layout.bodyBottom;
-  const bodyCubes = [];
-  bodyCubes.push(cube(
-    [-W * 8, bottom * 16, -L * 8],
-    [W * 16, (H - bottom) * 16, L * 16],
-    'body',
-  ));
-  // Side window bands, slightly proud of the body so they never z-fight.
-  if (L > 2.2) {
-    const winY0 = (H * 0.56) * 16;
-    const winH = (H * 0.24) * 16;
-    const winZ0 = (-L / 2 + 0.35) * 16;
-    const winLen = (L - 0.7) * 16;
-    bodyCubes.push(cube([W * 8, winY0, winZ0], [0.8, winH, winLen], 'window'));
-    bodyCubes.push(cube([-W * 8 - 0.8, winY0, winZ0], [0.8, winH, winLen], 'window'));
-  }
-  if (meta.road) {
-    // Underframe/skirt between axles.
-    bodyCubes.push(cube([-W * 6, Math.max(0.1, bottom - 0.16) * 16, -L * 7], [W * 12, 0.16 * 16, L * 14], 'dark'));
-  } else {
-    const bogieZ = L * 0.27;
-    for (const z of [-bogieZ, bogieZ]) {
-      bodyCubes.push(cube([-W * 6, 0.08 * 16, z * 16 - 2.2 * 16], [W * 12, 0.38 * 16, 4.4 * 16], 'dark'));
-    }
-  }
-  const bones = [
-    { name: 'root', pivot: [0, 0, 0] },
-    { name: 'body', parent: 'root', pivot: [0, 0, 0], cubes: bodyCubes },
-  ];
-
-  const doorY0 = (bottom + 0.04) * 16;
-  const doorTop = (H - 0.08) * 16;
-  const doorH = Math.max(1, doorTop - doorY0);
-
-  if (meta.road) {
-    for (const [name, xSign] of [['wheel_fl', 1], ['wheel_fr', -1], ['wheel_bl', 1], ['wheel_br', -1]]) {
-      const front = name.includes('_f') ? -1 : 1;
-      const wx = (xSign * cfg.trackWidth / 2) * 16;
-      const wz = (front * cfg.wheelbase / 2) * 16;
-      const wy = cfg.wheelRadius * 16;
-      const thick = Math.max(3, Math.min(0.32 * 16, cfg.width * 1.2));
-      const diam = cfg.wheelRadius * 2 * 16;
-      bones.push({
-        name,
-        parent: 'root',
-        pivot: [round(wx, 2), round(wy, 2), round(wz, 2)],
-        cubes: [cube(
-          [wx - thick / 2, wy - diam / 2, wz - diam / 2],
-          [thick, diam, diam],
-          'dark',
-        )],
-      });
-    }
-    layout.roadDoors.forEach((door) => {
-      const a = `door_r${door.index + 1}_a`;
-      const b = `door_r${door.index + 1}_b`;
-      const yMid = (bottom + H) / 2 * 16;
-      const sidePx = door.sideX * 16;
-      const x0 = door.side === 'left' ? sidePx : sidePx - 1.2;
-      const leafCube = cube(
-        [x0, doorY0, (door.zCenter - door.width / 2) * 16],
-        [1.2, doorH, door.width * 16],
-        'door',
-      );
-      bones.push({
-        name: a,
-        parent: 'body',
-        pivot: [round(sidePx, 2), round(yMid, 2), round(door.hingeZ * 16, 2)],
-      });
-      bones.push({
-        name: b,
-        parent: a,
-        pivot: [round(sidePx, 2), round(yMid, 2), round(door.zCenter * 16, 2)],
-        cubes: [leafCube],
-      });
-    });
-    if (layout.poles) {
-      const poleLen = Math.max(0.5, layout.poles.zTip - layout.poles.zMount);
-      for (const side of ['left', 'right']) {
-        const base = layout.poles[side];
-        const px = base.x * 16;
-        const py = base.y * 16;
-        const pz = base.z * 16;
-        const name = `pole_${side[0]}`;
-        const arm = `${name}_arm`;
-        bones.push({ name, parent: 'body', pivot: [round(px, 2), round(py, 2), round(pz, 2)] });
-        bones.push({
-          name: arm,
-          parent: name,
-          pivot: [round(px, 2), round(py, 2), round(pz, 2)],
-          cubes: [cube([px - 0.6, py - 0.6, pz], [1.2, 1.2, poleLen * 16], 'window')],
-        });
-      }
-    }
-  } else {
-    const sideCubes = {
-      ll: [], lr: [], rl: [], rr: [],
-    };
-    for (const door of layout.railDoors) {
-      const left = door.side === 'left';
-      const sidePx = door.sideX * 16;
-      const x0 = left ? sidePx : sidePx - 1.2;
-      const halfW = cfg.doorTravel * 16 / 2;
-      const zc = door.zCenter * 16;
-      const defs = left
-        ? [['ll', zc + halfW], ['lr', zc - halfW]]
-        : [['rl', zc - halfW], ['rr', zc + halfW]];
-      for (const [hand, zCenter] of defs) {
-        sideCubes[hand].push(cube(
-          [x0, doorY0, zCenter - halfW],
-          [1.2, doorH, halfW * 2],
-          'door',
-        ));
-      }
-    }
-    for (const hand of ['ll', 'lr', 'rl', 'rr']) {
-      if (sideCubes[hand].length > 0) {
-        bones.push({ name: `door_${hand}`, parent: 'body', pivot: [0, 0, 0], cubes: sideCubes[hand] });
-      } else {
-        bones.push({ name: `door_${hand}`, parent: 'body', pivot: [0, 0, 0] });
-      }
-    }
-  }
-
-  return {
-    format_version: '1.12.0',
-    'minecraft:geometry': [
-      {
-        description: {
-          identifier: `geometry.${cfg.id.replace(':', '.')}`,
-          texture_width: 64,
-          texture_height: 64,
-          visible_bounds_width: round(Math.max(cfg.width, cfg.length) + 2, 1),
-          visible_bounds_height: round(cfg.height + 2, 1),
-          visible_bounds_offset: [0, round(cfg.height / 2, 1), 0],
-        },
-        bones,
-      },
-    ],
-  };
-}
-
-function manifestObject(cfg, meta, kind, files, uuids) {
+function manifestObject(cfg, meta, kind, uuids) {
   const coreTriple = [cfg.coreMajor, cfg.coreMinor, cfg.corePatch];
   const commonMeta = { authors: [cfg.author], license: cfg.license };
   if (kind === 'bp') {
@@ -1410,7 +1715,7 @@ function manifestObject(cfg, meta, kind, files, uuids) {
       format_version: 2,
       header: {
         name: cfg.packName,
-        description: `${cfg.name} (${meta.label.toLowerCase()}): модель-заготовка, коллизия и анимации дверей. Создано в RailFlow Pack Studio.`,
+        description: `${cfg.name} (${meta.label.toLowerCase()}): сущность, хитбокс и регистрация RailFlow. Модель и анимации собраны в RailFlow Pack Studio.`,
         uuid: uuids.bpHeader,
         version: [...PACK_VERSION],
         min_engine_version: [...MINECRAFT_ENGINE],
@@ -1431,22 +1736,18 @@ function manifestObject(cfg, meta, kind, files, uuids) {
     format_version: 2,
     header: {
       name: cfg.packName,
-      description: `Модель-заготовка, текстура и клиентская сущность ${cfg.name} для RailFlow. Создано в RailFlow Pack Studio.`,
+      description: `Модель, текстура, сущность и анимации дверей ${cfg.name} для RailFlow. Собрано в RailFlow Pack Studio.`,
       uuid: uuids.rpHeader,
       version: [...PACK_VERSION],
       min_engine_version: [...MINECRAFT_ENGINE],
     },
-    modules: [
-      { type: 'resources', uuid: uuids.rpResource, version: [...PACK_VERSION] },
-    ],
-    dependencies: [
-      { uuid: CORE_INFO.rpUuid, version: coreTriple },
-    ],
+    modules: [{ type: 'resources', uuid: uuids.rpResource, version: [...PACK_VERSION] }],
+    dependencies: [{ uuid: CORE_INFO.rpUuid, version: coreTriple }],
     metadata: commonMeta,
   };
 }
 
-function buildScript(cfg, replacement) {
+function buildScript(cfg, replacement, modelUploaded) {
   const isBus = CLASSES[cfg.vehicleClass].road;
   const event = isBus ? 'railflow:register_bus' : 'railflow:register_train';
   const payload = JSON.stringify(replacement, null, 2)
@@ -1456,6 +1757,7 @@ function buildScript(cfg, replacement) {
   return `// RailFlow Pack Studio — готовый скрипт регистрации.
 // Ядро само двигает двери, колёса, крен и штанги; здесь только данные пака.
 // Файл можно править вручную: это обычный JavaScript без сборки.
+// Модель: ${modelUploaded ? 'загруженный .geo.json' : 'автоматическая заготовка'}.
 import { system, world } from "@minecraft/server";
 
 const VEHICLE = ${payload};
@@ -1470,117 +1772,597 @@ console.info(${JSON.stringify('[RailFlow Pack Studio] ' + cfg.name + ' loaded')}
 `;
 }
 
-function buildReadme(cfg) {
-  const meta = CLASSES[cfg.vehicleClass];
+function buildReadme(cfg, layout, modelUploaded, mapping) {
+  const meta = layout.meta;
   const isBus = meta.road;
   const lines = [
-    `${cfg.packName}`,
+    cfg.packName,
     '='.repeat(cfg.packName.length),
     '',
     `Транспорт: ${cfg.name} (${meta.label.toLowerCase()}, класс «${meta.category}»).`,
-    'Модель-заготовка, коллизия, двери и готовый скрипт регистрации RailFlow.',
-    'Создано в RailFlow Pack Studio.',
+    'Собрано в RailFlow Pack Studio.',
     '',
     'Что внутри',
     '----------',
-    '- поведенческая и клиентская сущности с хитбоксом Minecraft (collision_box);',
-    '- геометрия-заготовка с кузовом, окнами, колёсами/тележками и костями дверей;',
-    '- текстура 64×64 и иконка пака 128×128 (цвета выбираются в студии);',
-    '- scripts/main.js — обычный JavaScript без сборки, регистрирует транспорт в RailFlow Core;',
-    '- манифесты BP/RP с зависимостью от Core версии [${cfg.coreMajor}, ${cfg.coreMinor}, ${cfg.corePatch}] (${cfg.coreLabel}).',
+    `- модель: ${modelUploaded ? 'загруженная .geo.json (ID геометрии переименован под пак)' : 'автоматическая заготовка с кузовом, окнами, колёсами и костями дверей'};`,
+    `- конфигурация дверей: ${cfg.doorConfig} (${layout.parsed.doorways.length} проёмов, стиль ${cfg.doorStyle});`,
+    cfg.articulated ? '- сочленённый кузов (гармошка): свойство railflow:articulation и кость articulation;' : '',
+    !meta.road ? `- секции состава: ${cfg.sections === 'front_rear' ? 'front + rear' : cfg.sections === 'front_middle_rear' ? 'front + middle + rear' : 'single'};` : '',
+    '- пакетная анимация animation.' + cfg.id.replace(':', '.') + '.doors — управляет реальными/сопоставленными костями модели;',
+    '- поведенческая и клиентская сущности с хитбоксом collision_box;',
+    '- скрипт scripts/main.js без сборки, регистрирует транспорт в RailFlow Core;',
+    `- манифесты BP/RP с зависимостью от Core версии [${cfg.coreMajor}, ${cfg.coreMinor}, ${cfg.corePatch}] (${cfg.coreLabel}).`,
     '',
     'Как проверить в игре',
     '--------------------',
-    '1. Включите в мире RailFlow Core и этот пак (и behavior, и resource).',
-    '2. Команда /function rf_spawn — выберите «' + cfg.name + '» в категории «' + meta.category + '».',
+    '1. Включите в мире RailFlow Core и этот пак (behavior + resource).',
+    `2. Команда /function rf_spawn — выберите «${cfg.name}» в категории «${meta.category}».`,
     isBus
       ? '3. Для дорожного теста: /function test_ground или /function rf_bus_demo.'
-      : '3. Поставьте путь/трамвайные пути и вызовите /function rf_spawn; для трамвая доступны пути с КС.',
-    '4. Замените геометрию/текстуру на свою, сохранив имена костей и ID сущности.',
+      : '3. Поставьте путь и вызовите /function rf_spawn; для трамвая доступны пути с КС.',
     '',
-    isBus
-      ? 'Двери автобуса/троллейбуса используют общую анимацию Core: не переименовывайте свойства railflow:bus_door_N и кости door_rN_a/b.'
-      : 'Двери рельсового транспорта используют общую анимацию Core: кости door_ll/lr/rl/rr и свойства railflow:door_left/right.',
+    'Кости модели',
+    '------------',
+    ...Object.entries(mapping).map(([logical, actual]) => `- ${logical} -> ${actual || '(не сопоставлена — анимация не двигает эту кость)'}`),
     '',
-    'Параметры из студии',
-    '-------------------',
-    `Габариты модели: ${cfg.length} × ${cfg.width} × ${cfg.height} блока`,
-    `Хитбокс Minecraft: ${cfg.collisionWidth} × ${cfg.collisionHeight} блока`,
-    cfg.standIn
-      ? 'Проезд: стоя внутри салона (standIn), игрок ходит WASD.'
-      : 'Проезд: сидячие места (minecraft:rideable).',
-    isBus
-      ? `Двери: ${cfg.doorCount} шт., стиль ${cfg.doorStyle}, борт ${cfg.doorSide}, открытие/закрытие ${cfg.openTicks}/${cfg.closeTicks} тиков.`
-      : `Двери: ${cfg.doorCount} на борт (${cfg.doorSide}), стиль ${cfg.doorStyle}, ход створки ${cfg.doorTravel} блока, открытие/закрытие ${cfg.openTicks}/${cfg.closeTicks} тиков.`,
-    meta.trolley
-      ? `Штанги: вылет ${cfg.trolleyReach} блока, провод ${cfg.wireHeight} блока, колея проводов ${cfg.wireSpacing} блока.`
-      : '',
-    cfg.soundsMode === 'liaz_core'
-      ? 'Звуки: общий банк LiAZ из RailFlow Core (liazbus_*).'
-      : 'Звуки: не подключены (добавьте свои в sound_definitions.json и sounds).',
-    '',
-    'Важно: UUID пакетов сгенерированы один раз для этой сборки. Если переустанавливаете пак',
-    'поверх старого и игра его не видит — нажмите «Новые UUID» в студии и соберите архив заново.',
+    'Если в модели нет нужных костей под именами по умолчанию — сопоставьте их в разделе «Модель и кости» студии.',
+    'Новые UUID: если игра не видит переустановленный пак, нажмите «Новые UUID» и скачайте архив заново.',
     '',
   ];
-  return lines.filter((line, i) => line !== '' || lines[i - 1] !== '').join('\n');
+  return lines.join('\n');
 }
 
 function addonFolder(cfg) {
-  const slug = cfg.id.replace(':', '_').replace(/[^a-z0-9_]/g, '_');
-  return slug;
+  return cfg.id.replace(':', '_').replace(/[^a-z0-9_]/g, '_');
+}
+function addFile(files, pack, rel, data, kind = 'text', meta = {}) {
+  files.push({ pack, rel, kind, data, ...meta });
 }
 
-function addFile(files, pack, rel, data, kind = 'text') {
-  const folder = pack === 'root' ? '' : `/`;
-  files.push({ pack, rel, kind, data });
-}
-
-export function buildProject(rawConfig, uuids = createUuids()) {
-  const { config: cfg, errors, warnings } = normalizeConfig(rawConfig);
+export function buildProject(rawConfig, uuids = createUuids(), options = {}) {
+  const normalized = normalizeConfig(rawConfig);
+  const cfg = normalized.config;
   const meta = CLASSES[cfg.vehicleClass];
-  const definition = meta.road ? buildBusDefinition(cfg) : buildTrainDefinition(cfg);
+  const errors = [...normalized.errors];
+  const warnings = [...normalized.warnings];
+  const layout = computeLayout(cfg);
   const folder = addonFolder(cfg);
   const bpFolder = `${folder}_bp`;
   const rpFolder = `${folder}_rp`;
   const ns = cfg.id.split(':')[0];
   const local = cfg.id.split(':')[1];
+
+  // Model: uploaded .geo.json or procedural placeholder.
+  const modelUploaded = Boolean(options.modelGeometry);
+  let geometry;
+  if (modelUploaded) {
+    const main = geometryMain(options.modelGeometry);
+    if (!main || !Array.isArray(main.bones) || main.bones.length === 0) {
+      errors.push('Загруженная модель не содержит костей minecraft:geometry[0].bones.');
+      geometry = buildPlaceholderGeometry(cfg, layout);
+    } else {
+      geometry = sanitizeGeometry(options.modelGeometry, cfg);
+    }
+  } else {
+    geometry = buildPlaceholderGeometry(cfg, layout);
+  }
+  const boneNames = geometryBoneNames(geometry);
+  const required = requiredBones(cfg, layout);
+  const mapping = mergeMapping(required, boneNames, options.mapping ?? {});
+  const missingRequired = required.filter((item) => !item.optional && !mapping[item.logical]);
+  if (modelUploaded && missingRequired.length > 0) {
+    warnings.push(
+      `В загруженной модели не найдены/не сопоставлены кости: ` +
+        `${missingRequired.map((m) => m.logical).join(', ')}. Анимация этих створок не будет работать — выберите кости в разделе «Кости модели».`,
+    );
+  }
+  // Parent relationship warning for nested door bones in uploaded models.
+  if (modelUploaded) {
+    const main = geometryMain(geometry);
+    const byName = new Map((main?.bones ?? []).map((b) => [b.name, b]));
+    for (const unit of layout.units) {
+      const outer = mapping[unit.logicalOuter];
+      const inner = mapping[unit.logicalInner];
+      if (!outer || !inner) continue;
+      const innerBone = byName.get(inner);
+      if (innerBone && innerBone.parent !== outer) {
+        warnings.push(`Кость «${inner}» должна быть дочерней к «${outer}» (сейчас parent=${innerBone.parent ?? 'нет'}), иначе внутренняя часть двери не поедет за внешней.`);
+      }
+    }
+  }
+  const doorsAnim = buildDoorsAnimation(cfg, layout, mapping);
+  const wheelsAnim = buildWheelsAnimation(cfg, layout, mapping);
+  const animationFiles = { doors: true, wheels: Boolean(wheelsAnim) };
+  const definition = meta.road ? buildBusDefinition(cfg, layout) : buildTrainDefinition(cfg, layout);
+  if (errors.length === 0 && layout.parsed.ok) {
+    // keep registration validated by the real generators via tests
+  }
   const files = [];
-
-  addFile(files, 'bp', 'manifest.json', jsonText(manifestObject(cfg, meta, 'bp', files, uuids)) + '\n');
-  addFile(files, 'bp', `entities/${local}.json`, jsonText(meta.road ? buildBusBehaviorEntity(cfg) : buildTrainBehaviorEntity(cfg)) + '\n');
-  addFile(files, 'bp', 'scripts/main.js', buildScript(cfg, definition));
-  addFile(files, 'bp', 'readme.txt', buildReadme(cfg));
+  const roles = sectionRoles(cfg);
+  addFile(files, 'bp', 'manifest.json', jsonText(manifestObject(cfg, meta, 'bp', uuids)) + '\n');
+  for (const role of roles) {
+    const roleLocal = role.id.split(':')[1];
+    addFile(
+      files, 'bp', `entities/${roleLocal}.json`,
+      jsonText(meta.road ? buildBusBehaviorEntity(cfg, layout, role.id) : buildTrainBehaviorEntity(cfg, layout, role.id)) + '\n',
+    );
+  }
+  addFile(files, 'bp', 'scripts/main.js', buildScript(cfg, definition, modelUploaded));
+  addFile(files, 'bp', 'readme.txt', buildReadme(cfg, layout, modelUploaded, mapping));
   addFile(files, 'bp', 'pack_icon.png', buildIconPng(cfg), 'binary');
-
-  addFile(files, 'rp', 'manifest.json', jsonText(manifestObject(cfg, meta, 'rp', files, uuids)) + '\n');
-  addFile(files, 'rp', `entity/${local}.entity.json`, jsonText(buildClientEntity(cfg)) + '\n');
-  addFile(files, 'rp', `models/entity/${local}.geo.json`, JSON.stringify(buildGeometry(cfg), null, 2) + '\n');
-  addFile(files, 'rp', `textures/entity/${ns}/${local}.png`, buildTexturePng(cfg), 'binary');
+  addFile(files, 'rp', 'manifest.json', jsonText(manifestObject(cfg, meta, 'rp', uuids)) + '\n');
+  for (const role of roles) {
+    const roleLocal = role.id.split(':')[1];
+    addFile(files, 'rp', `entity/${roleLocal}.entity.json`, jsonText(buildClientEntity(cfg, layout, animationFiles, role.id)) + '\n');
+  }
+  addFile(files, 'rp', `models/entity/${local}.geo.json`, JSON.stringify(geometry) + '\n');
+  addFile(files, 'rp', `animations/${local}.animation.json`, JSON.stringify({
+    format_version: doorsAnim.format_version,
+    animations: {
+      ...doorsAnim.animations,
+      ...(wheelsAnim ? wheelsAnim.animations : {}),
+    },
+  }, null, 2) + '\n');
+  const textureBytes = options.modelTexture ?? buildTexturePng(cfg);
+  addFile(files, 'rp', `textures/entity/${ns}/${local}.png`, textureBytes, 'binary');
   addFile(files, 'rp', 'pack_icon.png', buildIconPng(cfg), 'binary');
-
-  const output = files.map((f) => {
-    const prefix = f.pack === 'bp' ? bpFolder : rpFolder;
-    return {
-      ...f,
-      packFolder: f.pack === 'bp' ? bpFolder : rpFolder,
-      path: `${prefix}/${f.rel}`,
-      downloadName: `${f.pack}_${f.rel.split('/').pop()}`,
-    };
-  });
-
+  const output = files.map((f) => ({
+    ...f,
+    packFolder: f.pack === 'bp' ? bpFolder : rpFolder,
+    path: `${f.pack === 'bp' ? bpFolder : rpFolder}/${f.rel}`,
+    downloadName: `${f.pack}_${f.rel.split('/').pop()}`,
+  }));
   return {
     config: cfg,
     errors,
     warnings,
     definition,
+    layout,
+    geometry,
+    geometryStats: geometryStats(geometry),
+    modelUploaded,
+    roles,
+    requiredBones: required,
+    mapping,
+    animationFiles,
     folder,
     bpFolder,
     rpFolder,
     files: output,
     zipName: `${folder}.mcaddon`,
-    archiveName: `${local}-v${PACK_VERSION.join('.')}.mcaddon`,
   };
+}
+
+/** Every animated bone transform at progress 0..1 for the WebGL preview. */
+export function previewBoneTransforms(cfg, layout, mapping, open, articulationAngle = 0) {
+  const out = {};
+  if (cfg.articulated && mapping.articulation) {
+    out[mapping.articulation] = {
+      rotation: [0, articulationAngle, 0],
+      position: [0, 0, 0],
+    };
+  }
+  for (const unit of layout.units) {
+    const motion = unitMotion(cfg, layout, unit, open);
+    const outer = mapping[unit.logicalOuter];
+    if (outer) {
+      out[outer] = {
+        rotation: [0, motion.outer.rotY, 0],
+        position: [motion.outer.posX, 0, motion.outer.posZ],
+      };
+    }
+    if (motion.inner) {
+      const inner = mapping[unit.logicalInner];
+      if (inner) {
+        // Merge if the inner bone already got a channel (unlikely).
+        out[inner] = {
+          rotation: [0, motion.inner.rotY, 0],
+          position: [0, 0, 0],
+        };
+      }
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Rails / track styles (custom rail style with optional catenary + poles)
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_RAIL_CONFIG = Object.freeze({
+  packName: 'Мой путь - RailFlow',
+  name: 'Мой вид пути',
+  id: 'mypack:mytrack',
+  author: 'RailFlow',
+  license: 'Free, not for sale',
+  railStyle: 'tram',
+  linkLength: 2,
+  links: 14,
+  catenary: true,
+  poles: 'left',
+  coreLabel: CORE_INFO.label,
+  coreMajor: CORE_INFO.triple[0],
+  coreMinor: CORE_INFO.triple[1],
+  corePatch: CORE_INFO.triple[2],
+});
+
+const RAIL_REGION_UV = {
+  ballast: [0, 32, 32, 32],
+  sleeper: [0, 0, 32, 32],
+  steel: [32, 0, 32, 32],
+  concrete: [32, 32, 32, 32],
+};
+
+function railCube(origin, size, region) {
+  const [u, v, w, h] = RAIL_REGION_UV[region] ?? RAIL_REGION_UV.steel;
+  const uv = {};
+  for (const face of ['north', 'south', 'east', 'west', 'up', 'down']) {
+    uv[face] = { uv: [u, v], uv_size: [w, h] };
+  }
+  return { origin: origin.map((n) => round(n, 2)), size: size.map((n) => round(n, 2)), uv };
+}
+
+export function normalizeRailConfig(raw = {}) {
+  const merged = { ...DEFAULT_RAIL_CONFIG, ...raw };
+  const cfg = { ...merged };
+  cfg.name = String(cfg.name ?? '').trim() || DEFAULT_RAIL_CONFIG.name;
+  cfg.packName = String(cfg.packName ?? '').trim() || `${cfg.name} - RailFlow`;
+  cfg.id = String(cfg.id ?? '').trim().toLowerCase();
+  cfg.author = String(cfg.author ?? '').trim() || 'RailFlow';
+  cfg.license = String(cfg.license ?? '').trim() || 'Free, not for sale';
+  cfg.railStyle = cfg.railStyle === 'rail' ? 'rail' : 'tram';
+  cfg.linkLength = clamp(numOr(cfg.linkLength, 2), 0.5, 4);
+  cfg.links = Math.round(clamp(numOr(cfg.links, 14), 1, 64));
+  cfg.catenary = cfg.catenary === undefined ? true : Boolean(cfg.catenary);
+  if (!['none', 'left', 'right', 'both'].includes(cfg.poles)) cfg.poles = 'left';
+  cfg.coreMajor = Math.round(numOr(cfg.coreMajor, CORE_INFO.triple[0]));
+  cfg.coreMinor = Math.round(numOr(cfg.coreMinor, CORE_INFO.triple[1]));
+  cfg.corePatch = Math.round(numOr(cfg.corePatch, CORE_INFO.triple[2]));
+  const errors = [];
+  const warnings = [];
+  if (!ID_RE.test(cfg.id)) errors.push('ID стиля пути должен быть вида namespace:name строчными латинскими буквами.');
+  if (!(cfg.linkLength > 0 && cfg.linkLength <= 4)) errors.push('Длина звена (linkLength) должна быть 0.5…4 блока.');
+  if (!(cfg.links >= 1 && cfg.links <= 64)) errors.push('Звеньев (links) должно быть 1…64.');
+  if (!(cfg.coreMajor >= 0 && cfg.coreMajor <= 255) ||
+      !(cfg.coreMinor >= 0 && cfg.coreMinor <= 255) ||
+      !(cfg.corePatch >= 0 && cfg.corePatch <= 255)) {
+    errors.push('Версия Core в манифестах должна состоять из чисел 0…255.');
+  }
+  if (cfg.poles !== 'none' && !cfg.catenary) {
+    warnings.push('Столбы выбраны, но контактная сеть выключена — столбы будут стоять без проводов.');
+  }
+  return { config: cfg, errors, warnings };
+}
+
+export function buildRailGeometry(cfg) {
+  const linkPx = cfg.linkLength * 16;
+  const bones = [];
+  for (let i = 0; i < cfg.links; i++) {
+    const pivotZ = -i * linkPx;
+    const len = linkPx + 4;
+    const z0 = pivotZ - linkPx - 2;
+    const cubes = [];
+    if (cfg.railStyle === 'tram') {
+      cubes.push(railCube([-22, 0, z0], [44, 2, len], 'ballast'));
+      cubes.push(railCube([-9, 2, z0], [2, 2, len], 'steel'));
+      cubes.push(railCube([7, 2, z0], [2, 2, len], 'steel'));
+    } else {
+      cubes.push(railCube([-14, 0, z0], [28, 1, len], 'ballast'));
+      for (const dz of [-linkPx * 0.65, -linkPx * 0.25]) {
+        cubes.push(railCube([-12, 1, pivotZ + dz], [24, 1, 3], 'sleeper'));
+      }
+      cubes.push(railCube([-7.5, 2, z0], [2, 2, len], 'steel'));
+      cubes.push(railCube([5.5, 2, z0], [2, 2, len], 'steel'));
+    }
+    if (cfg.catenary) {
+      cubes.push(railCube([-1, 96, z0], [2, 2, len], 'steel'));
+      cubes.push(railCube([-1, 107, z0], [2, 2, len], 'steel'));
+      cubes.push(railCube([-1, 98, pivotZ - linkPx / 2 - 2], [2, 9, 2], 'steel'));
+    }
+    if (i === 0 && cfg.poles !== 'none') {
+      const sides = cfg.poles === 'both' ? ['left', 'right'] : [cfg.poles];
+      const poleCubes = {
+        left: [
+          [[35.9, -4, -36], [5, 122, 5], 'concrete'],
+          [[32.4, -4, -40], [12, 5, 13], 'concrete'],
+          [[38.4, 100, -20], [40.4, 2, 2], 'steel'],
+          [[38.4, 97, -20], [9.6, 2, 2], 'steel'],
+          [[0, 104, -19], [38.4, 2, 2], 'steel'],
+          [[0, 100, -19], [38.4, 1.5, 1.5], 'steel'],
+          [[35.4, 103, -21], [6, 5, 6], 'steel'],
+        ],
+        right: [
+          [[-40.9, -4, -36], [5, 122, 5], 'concrete'],
+          [[-44.4, -4, -40], [12, 5, 13], 'concrete'],
+          [[-40.4, 100, -20], [40.4, 2, 2], 'steel'],
+          [[-40.4, 97, -20], [9.6, 2, 2], 'steel'],
+          [[-38.4, 104, -19], [38.4, 2, 2], 'steel'],
+          [[-38.4, 100, -19], [38.4, 1.5, 1.5], 'steel'],
+          [[-41.4, 103, -21], [6, 5, 6], 'steel'],
+        ],
+      };
+      for (const side of sides) {
+        for (const [origin, size, region] of poleCubes[side]) {
+          cubes.push(railCube(origin, size, region));
+        }
+      }
+    }
+    bones.push({
+      name: `sec${i + 1}`,
+      ...(i === 0 ? {} : { parent: `sec${i}` }),
+      pivot: [0, 0, round(pivotZ, 2)],
+      cubes,
+    });
+  }
+  return {
+    format_version: '1.12.0',
+    'minecraft:geometry': [
+      {
+        description: {
+          identifier: `geometry.${cfg.id.replace(':', '.')}`,
+          texture_width: 64,
+          texture_height: 64,
+          visible_bounds_width: 12,
+          visible_bounds_height: 14,
+          visible_bounds_offset: [0, 4, 0],
+        },
+        bones,
+      },
+    ],
+  };
+}
+
+export function buildRailAnimation(cfg) {
+  const ns = cfg.id.split(':')[0];
+  const local = cfg.id.split(':')[1];
+  const bones = {};
+  for (let i = 0; i < cfg.links; i++) {
+    bones[`sec${i + 1}`] = {
+      rotation: [
+        `-1 * ((math.mod(q.property('railflow:l${i}'), 4096)) * 0.0219780220 - 45)`,
+        `(math.floor(q.property('railflow:l${i}') / 4096)) * 0.0219780220 - 45`,
+        0,
+      ],
+      scale: [1, 1, `math.clamp(q.property('railflow:links') - ${i}, 0, 1)`],
+    };
+  }
+  return {
+    format_version: '1.8.0',
+    animations: {
+      [`animation.${ns}.${local}.shape`]: { loop: true, bones },
+    },
+  };
+}
+
+function railRgba(x, y) {
+  // 64x64 texture quadrants: sleepers (0..32 x 0..32), ballast (y>=32),
+  // steel (x>=32 y<32), concrete (x>=32 y>=32).
+  if (x < 32 && y < 32) {
+    return y % 8 < 2 ? [125, 88, 48] : [92, 62, 33];
+  }
+  if (x < 32 && y >= 32) {
+    const n = (x * 7 + y * 13) % 11;
+    return n < 3 ? [92, 86, 78] : n < 6 ? [74, 68, 61] : [58, 54, 49];
+  }
+  if (x >= 32 && y < 32) {
+    const v = 150 + ((x + y) % 12);
+    return [v, v + 8, v + 14];
+  }
+  const v = 145 + ((x * 3 + y) % 10);
+  return [v, v, v];
+}
+
+export function buildRailTexturePng() {
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const [r, g, b] = railRgba(x, y);
+      const off = (y * size + x) * 4;
+      data[off] = r; data[off + 1] = g; data[off + 2] = b; data[off + 3] = 255;
+    }
+  }
+  return encodePng(size, size, data);
+}
+
+export function buildRailIconPng() {
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  putRect(data, size, 0, 0, size, size, [24, 32, 42]);
+  for (let i = 0; i < size; i += 16) {
+    putRect(data, size, 0, i, size, 1, [34, 48, 62]);
+    putRect(data, size, i, 0, 1, size, [34, 48, 62]);
+  }
+  // Perspective-ish sleepers + two rails.
+  for (let i = 0; i < 7; i++) {
+    const y = 62 + i * 8;
+    const spread = 26 + i * 5;
+    putRect(data, size, 64 - spread, y, spread * 2, 3, [120, 84, 46]);
+  }
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 7; i++) {
+      const y = 58 + i * 8;
+      const spread = 24 + i * 5;
+      putRect(data, size, 64 + side * spread - 2, y, 4, 10, [180, 190, 202]);
+    }
+  }
+  putRect(data, size, 100, 16, 4, 80, [165, 172, 180]);
+  putRect(data, size, 58, 22, 44, 3, [165, 172, 180]);
+  putRect(data, size, 16, 35, 98, 2, [110, 175, 195]);
+  putRect(data, size, 16, 45, 98, 2, [110, 175, 195]);
+  return encodePng(size, size, data);
+}
+
+export function buildRailProject(rawConfig, uuids = createUuids()) {
+  const { config: cfg, errors, warnings } = normalizeRailConfig(rawConfig);
+  const ns = cfg.id.split(':')[0];
+  const local = cfg.id.split(':')[1];
+  const folder = addonFolder(cfg);
+  const bpFolder = `${folder}_bp`;
+  const rpFolder = `${folder}_rp`;
+  const geometry = buildRailGeometry(cfg);
+  const animation = buildRailAnimation(cfg);
+  const linkCount = cfg.links;
+  const coreTriple = [cfg.coreMajor, cfg.coreMinor, cfg.corePatch];
+  const properties = {
+    'railflow:links': floatProp(0, linkCount, 0),
+  };
+  for (let i = 0; i < linkCount; i++) {
+    properties[`railflow:l${i}`] = {
+      type: 'int',
+      range: [0, 16777215],
+      default: 8390656,
+      client_sync: true,
+    };
+  }
+  const bpEntity = {
+    format_version: '1.21.50',
+    'minecraft:entity': {
+      description: { identifier: cfg.id, is_spawnable: false, is_summonable: true, properties },
+      components: {
+        'minecraft:type_family': { family: ['railflow_rail', 'railflow'] },
+        'minecraft:collision_box': { width: 0.3, height: 0.3 },
+        'minecraft:physics': { has_gravity: false, has_collision: false },
+        'minecraft:pushable': { is_pushable: false, is_pushable_by_piston: false },
+        'minecraft:knockback_resistance': { value: 1.0 },
+        'minecraft:fire_immune': true,
+        'minecraft:damage_sensor': { triggers: [{ cause: 'all', deals_damage: 'no' }] },
+        'minecraft:health': { value: 1, max: 1 },
+        'minecraft:conditional_bandwidth_optimization': {
+          default_values: {
+            max_optimized_distance: 0,
+            max_dropped_ticks: 0,
+            use_motion_prediction_hints: false,
+          },
+        },
+      },
+      events: {},
+    },
+  };
+  const rpEntity = {
+    format_version: '1.10.0',
+    'minecraft:client_entity': {
+      description: {
+        identifier: cfg.id,
+        materials: { default: 'phantom' },
+        textures: { default: `textures/entity/${ns}/${local}` },
+        geometry: { default: `geometry.${ns}.${local}` },
+        render_controllers: ['controller.render.railflow_rail'],
+        animations: { shape: `animation.${ns}.${local}.shape` },
+        scripts: { animate: ['shape'] },
+      },
+    },
+  };
+  const bpManifest = {
+    format_version: 2,
+    header: {
+      name: cfg.packName,
+      description: `${cfg.name}: пользовательский вид пути RailFlow (${cfg.links} звеньев по ${cfg.linkLength} блока${cfg.catenary ? ', с КС' : ''}${cfg.poles !== 'none' ? ', столбы: ' + cfg.poles : ''}). Собрано в RailFlow Pack Studio.`,
+      uuid: uuids.bpHeader,
+      version: [...PACK_VERSION],
+      min_engine_version: [...MINECRAFT_ENGINE],
+    },
+    modules: [
+      { type: 'data', uuid: uuids.bpData, version: [...PACK_VERSION] },
+      { type: 'script', language: 'javascript', entry: 'scripts/main.js', uuid: uuids.bpScript, version: [...PACK_VERSION] },
+    ],
+    dependencies: [
+      { uuid: uuids.rpHeader, version: [...PACK_VERSION] },
+      { uuid: CORE_INFO.bpUuid, version: coreTriple },
+      { module_name: '@minecraft/server', version: '2.8.0' },
+    ],
+    metadata: { authors: [cfg.author], license: cfg.license },
+  };
+  const rpManifest = {
+    format_version: 2,
+    header: {
+      name: cfg.packName,
+      description: `Модель, текстура и анимация вида пути ${cfg.name} для RailFlow. Собрано в RailFlow Pack Studio.`,
+      uuid: uuids.rpHeader,
+      version: [...PACK_VERSION],
+      min_engine_version: [...MINECRAFT_ENGINE],
+    },
+    modules: [{ type: 'resources', uuid: uuids.rpResource, version: [...PACK_VERSION] }],
+    dependencies: [{ uuid: CORE_INFO.rpUuid, version: coreTriple }],
+    metadata: { authors: [cfg.author], license: cfg.license },
+  };
+  const styleDef = {
+    id: cfg.id,
+    name: cfg.name,
+    entityType: cfg.id,
+    linkLength: cfg.linkLength,
+    links: cfg.links,
+  };
+  const script = `// RailFlow Pack Studio — готовый скрипт регистрации вида пути.
+import { system, world } from "@minecraft/server";
+
+const STYLE = ${JSON.stringify(styleDef, null, 2).split('\n').map((l, i) => (i === 0 ? l : `  ${l}`)).join('\n')};
+
+world.afterEvents.worldLoad.subscribe(() => {
+  system.run(() => {
+    system.sendScriptEvent("railflow:register_rail_style", JSON.stringify(STYLE));
+  });
+});
+
+console.info(${JSON.stringify('[RailFlow Pack Studio] rail style ' + cfg.name + ' loaded')});
+`;
+  const readme = [
+    cfg.packName,
+    '='.repeat(cfg.packName.length),
+    '',
+    `Пользовательский вид пути: ${cfg.name}.`,
+    `ID: ${cfg.id}; звеньев: ${cfg.links}; длина звена: ${cfg.linkLength} блока.`,
+    cfg.catenary ? 'Контактная сеть: есть (провод на высоте 6 и 6.7 блока, технология трамвайных путей Core).' : 'Контактная сеть: без проводов.',
+    cfg.poles === 'none' ? 'Столбы: без столбов.' : `Столбы: ${cfg.poles} (модель как у трамвайной КС Core).`,
+    '',
+    'Установка: включите RailFlow Core и этот пак; при прокладке пути выберите «' + cfg.name + '» в списке вида пути.',
+    `Зависимость от Core: [${cfg.coreMajor}, ${cfg.coreMinor}, ${cfg.corePatch}] (${cfg.coreLabel}).`,
+    '',
+  ].join('\n');
+  const files = [];
+  addFile(files, 'bp', 'manifest.json', jsonText(bpManifest) + '\n');
+  addFile(files, 'bp', `entities/${local}.json`, jsonText(bpEntity) + '\n');
+  addFile(files, 'bp', 'scripts/main.js', script);
+  addFile(files, 'bp', 'readme.txt', readme);
+  addFile(files, 'bp', 'pack_icon.png', buildRailIconPng(), 'binary');
+  addFile(files, 'rp', 'manifest.json', jsonText(rpManifest) + '\n');
+  addFile(files, 'rp', `entity/${local}.entity.json`, jsonText(rpEntity) + '\n');
+  addFile(files, 'rp', `models/entity/${local}.geo.json`, JSON.stringify(geometry) + '\n');
+  addFile(files, 'rp', `animations/${local}.animation.json`, JSON.stringify(animation, null, 2) + '\n');
+  addFile(files, 'rp', `textures/entity/${ns}/${local}.png`, buildRailTexturePng(), 'binary');
+  addFile(files, 'rp', 'pack_icon.png', buildRailIconPng(), 'binary');
+  const output = files.map((f) => ({
+    ...f,
+    packFolder: f.pack === 'bp' ? bpFolder : rpFolder,
+    path: `${f.pack === 'bp' ? bpFolder : rpFolder}/${f.rel}`,
+    downloadName: `${f.pack}_${f.rel.split('/').pop()}`,
+  }));
+  return {
+    mode: 'rail',
+    config: cfg,
+    errors,
+    warnings,
+    definition: styleDef,
+    geometry,
+    geometryStats: geometryStats(geometry),
+    folder,
+    bpFolder,
+    rpFolder,
+    files: output,
+    zipName: `${folder}.mcaddon`,
+  };
+}
+
+/** Preview transforms for a rail chain: per-link yaw and pitch in degrees. */
+export function railPreviewTransforms(cfg, yawDeg, pitchDeg) {
+  const out = {};
+  for (let i = 0; i < cfg.links; i++) {
+    out[`sec${i + 1}`] = {
+      rotation: [-pitchDeg, yawDeg, 0],
+      position: [0, 0, 0],
+    };
+  }
+  return out;
 }
 
 /** Uncompressed ZIP (store) writer for .mcaddon download. */
@@ -1598,8 +2380,8 @@ export function makeZip(project) {
     const view = new DataView(local.buffer);
     view.setUint32(0, 0x04034b50, true);
     view.setUint16(4, 20, true);
-    view.setUint16(6, 0x0800, true); // UTF-8 names
-    view.setUint16(8, 0, true); // stored
+    view.setUint16(6, 0x0800, true);
+    view.setUint16(8, 0, true);
     view.setUint16(10, 0, true);
     view.setUint16(12, 0, true);
     view.setUint32(14, crc, true);
@@ -1609,7 +2391,6 @@ export function makeZip(project) {
     view.setUint16(28, 0, true);
     local.set(nameBytes, 30);
     localParts.push(local, data);
-
     const central = new Uint8Array(46 + nameLen);
     const cv = new DataView(central.buffer);
     cv.setUint32(0, 0x02014b50, true);

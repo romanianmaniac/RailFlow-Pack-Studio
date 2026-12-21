@@ -13,7 +13,7 @@
       <div class="logo" aria-hidden="true">RF</div>
       <div>
         <h1>RailFlow Pack Studio</h1>
-        <p>Коллизия, двери и готовый пак за минуту — прямо в браузере</p>
+        <p>Модель, коллизия, двери, гармошка и рельсы — готовый пак в браузере</p>
       </div>
     </div>
     <div class="top-actions">
@@ -23,275 +23,328 @@
     </div>
   </header>
 
+  <div class="mode-bar">
+    <div class="mode-tabs" role="tablist" aria-label="Режим студии">
+      <button type="button" class="mode-tab active" data-mode="vehicle">Транспорт</button>
+      <button type="button" class="mode-tab" data-mode="rail">Рельсы / путь</button>
+    </div>
+    <span class="mode-hint" id="modeHint">Загрузите .geo.json — анимации дверей и гарнитура пойдут по его костям</span>
+  </div>
+
   <nav class="mobile-tabs" aria-label="Разделы">
     <button type="button" class="tab active" data-tab="builder">Параметры</button>
-    <button type="button" class="tab" data-tab="preview">Превью</button>
+    <button type="button" class="tab" data-tab="preview">3D-превью</button>
     <button type="button" class="tab" data-tab="files">Файлы</button>
   </nav>
 
   <main class="layout">
     <section class="panel builder active" id="panel-builder" aria-label="Параметры пака">
-      <div class="card intro-card">
-        <div class="presets" role="group" aria-label="Быстрый пресет">
-          <button type="button" class="chip" data-preset="bus">Автобус</button>
-          <button type="button" class="chip" data-preset="trolleybus">Троллейбус</button>
-          <button type="button" class="chip" data-preset="tram">Трамвай</button>
-          <button type="button" class="chip" data-preset="train">Поезд</button>
+      <div id="vehicleForm">
+        <div class="card intro-card">
+          <div class="presets" role="group" aria-label="Быстрый пресет">
+            <button type="button" class="chip" data-preset="bus">Автобус</button>
+            <button type="button" class="chip" data-preset="trolleybus">Троллейбус</button>
+            <button type="button" class="chip" data-preset="tram">Трамвай</button>
+            <button type="button" class="chip" data-preset="train">Поезд</button>
+          </div>
+          <p class="hint">Это ручной компилятор пака: загрузите свою модель <code>.geo.json</code>, настройте двери, хитбокс, гармошку/секции — и скачайте готовые behavior pack и resource pack. Звуки и свои ассеты авторы потом просто докидывают в пак.</p>
         </div>
-        <p class="hint">Выберите класс, введите имя и размеры. Студия сама соберёт сущности, хитбокс, кости дверей, текстуру, иконку и готовый <code>scripts/main.js</code> — без сборки и TypeScript.</p>
+
+        <details class="card" id="cardVehicle" open>
+          <summary><span>1</span> Транспорт</summary>
+          <div class="grid-2">
+            <label class="field wide">
+              <span>Имя транспорта</span>
+              <input data-field="name" type="text" maxlength="48" placeholder="Мой автобус" />
+            </label>
+            <label class="field wide">
+              <span>ID (namespace:name)</span>
+              <input data-field="id" type="text" inputmode="latin" autocapitalize="off" spellcheck="false" placeholder="mypack:mybus" />
+              <small>Строчные латинские буквы, цифры и <code>_</code>; обе части с буквы или <code>_</code>.</small>
+            </label>
+            <label class="field">
+              <span>Класс</span>
+              <select data-field="vehicleClass">
+                <option value="bus">Автобус</option>
+                <option value="trolleybus">Троллейбус</option>
+                <option value="tram">Трамвай</option>
+                <option value="train">Поезд</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Название пака</span>
+              <input data-field="packName" type="text" maxlength="60" placeholder="Мой транспорт - RailFlow" />
+            </label>
+            <label class="field">
+              <span>Цвет кузова</span>
+              <input data-field="bodyColor" type="color" />
+            </label>
+            <label class="field">
+              <span>Цвет дверей / полосы</span>
+              <input data-field="accentColor" type="color" />
+            </label>
+          </div>
+        </details>
+
+        <details class="card" id="cardModel" open>
+          <summary><span>2</span> 3D-модель и кости</summary>
+          <div class="grid-2">
+            <label class="field wide file-field">
+              <span>Модель Bedrock (<code>.geo.json</code>)</span>
+              <input id="modelFile" type="file" accept=".json,.geo.json,application/json" />
+              <small id="modelInfo">Модель не загружена — будет использована автоматическая заготовка.</small>
+            </label>
+            <label class="field wide file-field">
+              <span>Текстура модели (<code>.png</code>, необязательно)</span>
+              <input id="textureFile" type="file" accept="image/png,.png" />
+              <small id="textureInfo">Без текстуры превью и пак возьмут процедурную текстуру по цветам.</small>
+            </label>
+            <div class="wide inline-actions">
+              <button type="button" class="btn ghost small" id="applyModelDims" disabled>Габариты из модели</button>
+              <button type="button" class="btn ghost small" id="clearModel" disabled>Убрать модель</button>
+            </div>
+          </div>
+          <details class="nested" id="boneMapDetails" open>
+            <summary>Кости анимации модели</summary>
+            <div id="boneMap" class="bone-map"></div>
+            <p class="hint" id="boneMapHint">Кости сопоставляются автоматически по именам <code>door_rN_a/b</code>, <code>wheel_fl/fr/bl/br</code>, <code>pole_l/r</code>, <code>articulation</code>. Если имена в модели другие — выберите нужные кости в списках.</p>
+          </details>
+        </details>
+
+        <details class="card" id="cardCollision" open>
+          <summary><span>3</span> Габариты, коллизия и гармошка</summary>
+          <div class="grid-3">
+            <label class="field"><span>Длина, блоки</span><input data-field="length" type="number" step="0.01" min="1" /></label>
+            <label class="field"><span>Ширина, блоки</span><input data-field="width" type="number" step="0.01" min="0.5" /></label>
+            <label class="field"><span>Высота, блоки</span><input data-field="height" type="number" step="0.01" min="0.5" /></label>
+          </div>
+          <div class="grid-3 collision-row">
+            <label class="field"><span>Хитбокс: ширина</span><input data-field="collisionWidth" type="number" step="0.01" min="0.1" /></label>
+            <label class="field"><span>Хитбокс: высота</span><input data-field="collisionHeight" type="number" step="0.01" min="0.1" /></label>
+            <button type="button" class="btn ghost small" id="matchCollision">= габаритам</button>
+          </div>
+          <p class="hint"><code>minecraft:collision_box</code> — ширина × высота, квадратный след в Minecraft; длина для физики RailFlow задаётся отдельно в регистрации. Красный пунктир в 3D-превью показывает хитбокс.</p>
+          <div class="grid-2">
+            <label class="field checkbox"><input data-field="standIn" type="checkbox" /><span>Проезд стоя (walk-in, без сидений)</span></label>
+            <label class="field"><span>Высота пола, блоки</span><input data-field="floorHeight" type="number" step="0.01" min="0.05" /></label>
+            <label class="field checkbox" data-classes="bus trolleybus"><input data-field="articulated" type="checkbox" /><span>Сочленённый (двухсекционный, гармошка)</span></label>
+          </div>
+        </details>
+
+        <details class="card" id="cardDoors" open>
+          <summary><span>4</span> Конфигурация дверей</summary>
+          <div class="grid-2">
+            <label class="field wide">
+              <span>Конфигурация проёмов</span>
+              <input data-field="doorConfig" type="text" inputmode="latin" autocapitalize="off" spellcheck="false" placeholder="1-2-1 или 2+2-2+2" />
+              <small><b>1-2-1</b> — 1 створка спереди, 2 в середине, 1 сзади (как у 4292). Для ширмовых: <b>2+2-2+2</b> — 2 проёма, в каждом 4 ширмы (2 левые + 2 правые); <b>1+1</b> — две ширмы в проёме. Тире разделяет проёмы, плюс — стороны проёма.</small>
+            </label>
+            <div class="wide door-examples">
+              <button type="button" class="chip small" data-door-example="1-2-1">1-2-1</button>
+              <button type="button" class="chip small" data-door-example="1-1-1-1">1-1-1-1</button>
+              <button type="button" class="chip small" data-door-example="1+1-1+1-1+1">1+1-1+1-1+1 (ширмы)</button>
+              <button type="button" class="chip small" data-door-example="1+1-2+2-2+2">1+1-2+2-2+2 (ЗиУ)</button>
+              <button type="button" class="chip small" data-door-example="2+2-2+2">2+2-2+2 (ширмы)</button>
+            </div>
+            <label class="field">
+              <span>Стиль</span>
+              <select data-field="doorStyle"></select>
+            </label>
+            <label class="field">
+              <span>Борт</span>
+              <select data-field="doorSide"></select>
+            </label>
+            <label class="field">
+              <span>Открытие / закрытие, тики</span>
+              <div class="inline-pair">
+                <input data-field="openTicks" type="number" step="1" min="1" aria-label="Открытие, тики" />
+                <input data-field="closeTicks" type="number" step="1" min="1" aria-label="Закрытие, тики" />
+              </div>
+            </label>
+            <label class="field">
+              <span>Ширина проёма, блоки</span>
+              <input data-field="aperture" type="number" step="0.05" min="0.3" />
+            </label>
+            <label class="field" data-styles="folding">
+              <span>Складывание (fold), 0…1</span>
+              <input data-field="fold" type="number" step="0.05" min="0" max="1" />
+            </label>
+            <label class="field" data-styles="swinging plug">
+              <span>Вынос / reach, блоки</span>
+              <input data-field="reach" type="number" step="0.05" min="0.05" />
+            </label>
+            <label class="field checkbox" data-styles="folding swinging">
+              <input data-field="inward" type="checkbox" />
+              <span>Складываются / планетарные внутрь салона</span>
+            </label>
+          </div>
+          <p class="hint">Превью справа повторяет формулы анимации, которую студия запишет в <code>animations/*.animation.json</code>. Для ширмовых <code>2+2</code>: каждая сторона проёма — две ширмы, складываются внутрь к своей стойке. Петли/створки сопоставляются с костями модели в разделе «Кости анимации».</p>
+        </details>
+
+        <details class="card" data-classes="trolleybus" id="cardTrolley" open>
+          <summary><span>5</span> Штанги троллейбуса</summary>
+          <div class="grid-3">
+            <label class="field"><span>Вылет (reach), блоки</span><input data-field="trolleyReach" type="number" step="0.1" min="0.5" /></label>
+            <label class="field"><span>Высота провода, блоки</span><input data-field="wireHeight" type="number" step="0.05" min="1" /></label>
+            <label class="field"><span>Колея проводов, блоки</span><input data-field="wireSpacing" type="number" step="0.05" min="0.1" /></label>
+          </div>
+          <p class="hint">В автоматической модели штанги лежат горизонтально (<code>nativePitch = loweredPitch = 0</code>); ядро поднимает их к проводу и опускает без КС.</p>
+        </details>
+
+        <details class="card" data-classes="bus trolleybus" open>
+          <summary><span>6</span> Физика дороги</summary>
+          <div class="grid-3">
+            <label class="field"><span>Макс. скорость, км/ч</span><input data-field="maxSpeedKmh" type="number" step="1" min="1" /></label>
+            <label class="field"><span>Разгон, м/с²</span><input data-field="accel" type="number" step="0.05" min="0.1" /></label>
+            <label class="field"><span>Торможение, м/с²</span><input data-field="brake" type="number" step="0.05" min="0.1" /></label>
+            <label class="field"><span>База колёс</span><input data-field="wheelbase" type="number" step="0.05" min="0.5" /></label>
+            <label class="field"><span>Колея</span><input data-field="trackWidth" type="number" step="0.05" min="0.1" /></label>
+            <label class="field"><span>Радиус колеса</span><input data-field="wheelRadius" type="number" step="0.01" min="0.05" /></label>
+            <label class="field"><span>Масса, кг</span><input data-field="massKg" type="number" step="50" min="100" /></label>
+            <label class="field"><span>Мощность, кВт</span><input data-field="enginePowerKw" type="number" step="5" min="1" /></label>
+            <label class="field"><span>Сила тяги, Н</span><input data-field="maxDriveForceN" type="number" step="500" min="100" /></label>
+            <label class="field"><span>Сила тормозов, Н</span><input data-field="brakeForceN" type="number" step="1000" min="100" /></label>
+            <label class="field"><span>Центр масс, y</span><input data-field="centreOfMass" type="number" step="0.05" min="0.1" /></label>
+            <label class="field"><span>Поворот колёс, °</span><input data-field="maxSteerDegrees" type="number" step="1" min="1" max="60" /></label>
+            <label class="field"><span>Крен на g, °</span><input data-field="rollDegreesPerG" type="number" step="0.5" min="0" max="15" /></label>
+            <label class="field"><span>Сцепление, g</span><input data-field="gripG" type="number" step="0.05" min="0.1" max="4" /></label>
+            <label class="field"><span>Drag area</span><input data-field="dragArea" type="number" step="0.1" min="0" /></label>
+            <label class="field"><span>Качение</span><input data-field="rollingResistance" type="number" step="0.002" min="0" max="0.2" /></label>
+            <label class="field"><span>Клевок на g, °</span><input data-field="pitchDegreesPerG" type="number" step="0.5" min="0" max="20" /></label>
+          </div>
+        </details>
+
+        <details class="card" data-classes="tram train" open>
+          <summary><span>6</span> Состав и секции</summary>
+          <div class="grid-3">
+            <label class="field"><span>Макс. скорость, км/ч</span><input data-field="maxSpeedKmh" type="number" step="1" min="1" /></label>
+            <label class="field"><span>Разгон, м/с²</span><input data-field="accel" type="number" step="0.05" min="0.1" /></label>
+            <label class="field"><span>Торможение, м/с²</span><input data-field="brake" type="number" step="0.05" min="0.1" /></label>
+            <label class="field">
+              <span>Секции состава</span>
+              <select data-field="sections">
+                <option value="single">Одна секция (single)</option>
+                <option value="front_rear">Две секции: front + rear</option>
+                <option value="front_middle_rear">Три секции: front + middle + rear</option>
+              </select>
+            </label>
+            <label class="field"><span>Вагонов в составе</span><input data-field="cars" type="number" step="1" min="1" max="32" /></label>
+            <label class="field"><span>Множитель скорости в кривых</span><input data-field="curveSpeedFactor" type="number" step="0.05" min="0.05" max="1" /></label>
+          </div>
+          <p class="hint">Для многосекционного состава студия создаст сущности <code>_front</code>, <code>_middle</code>, <code>_rear</code> и пропишет <code>carEntities</code>/<code>carLengths</code>; для двухсекционного — <code>_front</code> и <code>_rear</code>. Сейчас все секции используют загруженную модель; заменить отдельную секцию можно в её entity-файле позже.</p>
+        </details>
+
+        <details class="card" id="cardPack">
+          <summary><span>7</span> Пак, звуки и Core</summary>
+          <div class="grid-2">
+            <label class="field"><span>Автор</span><input data-field="author" type="text" maxlength="48" /></label>
+            <label class="field"><span>Лицензия</span><input data-field="license" type="text" maxlength="48" /></label>
+            <label class="field" data-classes="bus">
+              <span>Звуки</span>
+              <select data-field="soundsMode">
+                <option value="none">Без звуков (добавьте свои позже)</option>
+                <option value="liaz_core">Общий банк LiAZ из Core (liazbus_*)</option>
+              </select>
+            </label>
+            <label class="field"><span>RailFlow Core (подпись)</span><input data-field="coreLabel" type="text" maxlength="32" /></label>
+            <div class="field wide">
+              <span>RailFlow Core в зависимостях манифеста: major / minor / patch</span>
+              <div class="inline-pair three">
+                <input data-field="coreMajor" type="number" min="0" max="255" step="1" aria-label="Core major" />
+                <input data-field="coreMinor" type="number" min="0" max="255" step="1" aria-label="Core minor" />
+                <input data-field="corePatch" type="number" min="0" max="255" step="1" aria-label="Core patch" />
+              </div>
+              <small>Сейчас в репозитории: <code>1.0-2749 → [1, 10, 189]</code>.</small>
+            </div>
+          </div>
+          <p class="hint">Прикладной компилятор: на выходе уже готовые к использованию behavior pack и resource pack. Звуки, дополнительные текстуры и свои модели секций авторы докидывают в пак сами.</p>
+        </details>
       </div>
 
-      <details class="card" id="cardVehicle" open>
-        <summary><span>1</span> Транспорт</summary>
-        <div class="grid-2">
-          <label class="field wide">
-            <span>Имя транспорта</span>
-            <input data-field="name" type="text" maxlength="48" placeholder="Мой автобус" />
-          </label>
-          <label class="field wide">
-            <span>ID (namespace:name)</span>
-            <input data-field="id" type="text" inputmode="latin" autocapitalize="off" spellcheck="false" placeholder="mypack:mybus" />
-            <small>Строчные латинские буквы, цифры и <code>_</code>; обе части с буквы или <code>_</code>.</small>
-          </label>
-          <label class="field">
-            <span>Класс</span>
-            <select data-field="vehicleClass">
-              <option value="bus">Автобус</option>
-              <option value="trolleybus">Троллейбус</option>
-              <option value="tram">Трамвай</option>
-              <option value="train">Поезд</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Название пака</span>
-            <input data-field="packName" type="text" maxlength="60" placeholder="Мой транспорт - RailFlow" />
-          </label>
-          <label class="field">
-            <span>Цвет кузова</span>
-            <input data-field="bodyColor" type="color" />
-          </label>
-          <label class="field">
-            <span>Цвет дверей / полосы</span>
-            <input data-field="accentColor" type="color" />
-          </label>
+      <div id="railForm" hidden>
+        <div class="card intro-card">
+          <p class="hint">Ручной компилятор вида пути RailFlow: настройте цепь звеньев, контактную сеть и столбы, потыкайте кривизну в 3D-превью и скачайте готовый пак с <code>railflow:register_rail_style</code>.</p>
         </div>
-      </details>
-
-      <details class="card" id="cardCollision" open>
-        <summary><span>2</span> Габариты и коллизия</summary>
-        <div class="grid-3">
-          <label class="field">
-            <span>Длина, блоки</span>
-            <input data-field="length" type="number" step="0.01" min="1" />
-          </label>
-          <label class="field">
-            <span>Ширина, блоки</span>
-            <input data-field="width" type="number" step="0.01" min="0.5" />
-          </label>
-          <label class="field">
-            <span>Высота, блоки</span>
-            <input data-field="height" type="number" step="0.01" min="0.5" />
-          </label>
-        </div>
-        <div class="grid-3 collision-row">
-          <label class="field">
-            <span>Хитбокс: ширина</span>
-            <input data-field="collisionWidth" type="number" step="0.01" min="0.1" />
-          </label>
-          <label class="field">
-            <span>Хитбокс: высота</span>
-            <input data-field="collisionHeight" type="number" step="0.01" min="0.1" />
-          </label>
-          <button type="button" class="btn ghost small" id="matchCollision">= габаритам</button>
-        </div>
-        <p class="hint"><code>minecraft:collision_box</code> в Bedrock — это ширина × высота со квадратным следом; длина для физики RailFlow задаётся отдельно в регистрации. На превью красный пунктир показывает именно этот хитбокс.</p>
-        <div class="grid-2">
-          <label class="field checkbox">
-            <input data-field="standIn" type="checkbox" />
-            <span>Проезд стоя (walk-in, без сидений)</span>
-          </label>
-          <label class="field">
-            <span>Высота пола, блоки</span>
-            <input data-field="floorHeight" type="number" step="0.01" min="0.05" />
-          </label>
-        </div>
-      </details>
-
-      <details class="card" id="cardDoors" open>
-        <summary><span>3</span> Двери</summary>
-        <div class="grid-2">
-          <label class="field">
-            <span>Дверей (проёмов)</span>
-            <input data-field="doorCount" type="number" step="1" min="1" max="6" />
-          </label>
-          <label class="field">
-            <span>Стиль</span>
-            <select data-field="doorStyle">
-              <option value="folding">Складные (folding)</option>
-              <option value="swinging">Планетарные (swinging)</option>
-              <option value="sliding">Сдвижные (sliding)</option>
-              <option value="plug">Прислонно-сдвижные (plug)</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Борт</span>
-            <select data-field="doorSide">
-              <option value="right">Правый</option>
-              <option value="left">Левый</option>
-              <option value="both">Оба (рельсовый)</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Открытие / закрытие, тики</span>
-            <div class="inline-pair">
-              <input data-field="openTicks" type="number" step="1" min="1" aria-label="Открытие, тики" />
-              <input data-field="closeTicks" type="number" step="1" min="1" aria-label="Закрытие, тики" />
+        <details class="card" open>
+          <summary><span>1</span> Вид пути</summary>
+          <div class="grid-2">
+            <label class="field wide"><span>Название стиля пути</span><input data-rail-field="name" type="text" maxlength="48" /></label>
+            <label class="field wide"><span>ID (namespace:name)</span><input data-rail-field="id" type="text" inputmode="latin" autocapitalize="off" spellcheck="false" /></label>
+            <label class="field"><span>Название пака</span><input data-rail-field="packName" type="text" maxlength="60" /></label>
+            <label class="field"><span>Тип пути</span>
+              <select data-rail-field="railStyle">
+                <option value="tram">Трамвайный (широкое основание)</option>
+                <option value="rail">Ж/д (шпалы и балласт)</option>
+              </select>
+            </label>
+            <label class="field"><span>Длина звена (linkLength), блоки</span><input data-rail-field="linkLength" type="number" step="0.25" min="0.5" max="4" /></label>
+            <label class="field"><span>Звеньев в куске (links)</span><input data-rail-field="links" type="number" step="1" min="1" max="64" /></label>
+            <label class="field checkbox"><input data-rail-field="catenary" type="checkbox" /><span>Контактная сеть (провода и подвес)</span></label>
+            <label class="field"><span>Столбы (как у трамвайной КС Core)</span>
+              <select data-rail-field="poles">
+                <option value="none">Без столбов</option>
+                <option value="left">Слева</option>
+                <option value="right">Справа</option>
+                <option value="both">С обеих сторон</option>
+              </select>
+            </label>
+            <label class="field"><span>Автор</span><input data-rail-field="author" type="text" maxlength="48" /></label>
+            <label class="field"><span>Лицензия</span><input data-rail-field="license" type="text" maxlength="48" /></label>
+            <div class="field wide">
+              <span>RailFlow Core в зависимостях: major / minor / patch</span>
+              <div class="inline-pair three">
+                <input data-rail-field="coreMajor" type="number" min="0" max="255" step="1" aria-label="Core major rail" />
+                <input data-rail-field="coreMinor" type="number" min="0" max="255" step="1" aria-label="Core minor rail" />
+                <input data-rail-field="corePatch" type="number" min="0" max="255" step="1" aria-label="Core patch rail" />
+              </div>
+              <small>Для текущего Core <code>1.0-2749 → [1, 10, 189]</code>.</small>
             </div>
-          </label>
-        </div>
-        <div class="grid-2" data-classes="bus trolleybus">
-          <label class="field">
-            <span>Ширина створки / проёма, блоки</span>
-            <input data-field="aperture" type="number" step="0.05" min="0.2" />
-          </label>
-          <label class="field">
-            <span>Вынос / reach, блоки</span>
-            <input data-field="reach" type="number" step="0.05" min="0" />
-          </label>
-          <label class="field" data-classes="bus trolleybus">
-            <span>Складывание (fold), 0…1</span>
-            <input data-field="fold" type="number" step="0.05" min="0" max="1" />
-          </label>
-          <label class="field checkbox" data-classes="bus trolleybus">
-            <input data-field="inward" type="checkbox" />
-            <span>Планетарные внутрь салона</span>
-          </label>
-        </div>
-        <div class="grid-2" data-classes="tram train">
-          <label class="field">
-            <span>Ход створки, блоки</span>
-            <input data-field="doorTravel" type="number" step="0.05" min="0.05" />
-          </label>
-          <label class="field">
-            <span>Вынос plug, блоки</span>
-            <input data-field="plugDepth" type="number" step="0.02" min="0" />
-          </label>
-        </div>
-        <p class="hint">Превью ниже повторяет формулы общей анимации Core один в один: <code>folding</code> — складная створка, <code>swinging</code> — планетарная (наружный рычаг +60°/внутренняя −150° при inward), <code>sliding</code> и <code>plug</code> — сдвиг и вынос. Петли генерируются как +1 (створка от передней кромки к хвосту).</p>
-      </details>
-
-      <details class="card" data-classes="trolleybus" id="cardTrolley" open>
-        <summary><span>4</span> Штанги троллейбуса</summary>
-        <div class="grid-3">
-          <label class="field">
-            <span>Вылет (reach), блоки</span>
-            <input data-field="trolleyReach" type="number" step="0.1" min="0.5" />
-          </label>
-          <label class="field">
-            <span>Высота провода, блоки</span>
-            <input data-field="wireHeight" type="number" step="0.05" min="1" />
-          </label>
-          <label class="field">
-            <span>Колея проводов, блоки</span>
-            <input data-field="wireSpacing" type="number" step="0.05" min="0.1" />
-          </label>
-        </div>
-        <p class="hint">В модели-заготовке штанги лежат горизонтально на крыше (<code>nativePitch = loweredPitch = 0</code>): ядро само поднимает их к проводу при <code>railflow:trolley_*</code> и опускает без контактной сети.</p>
-      </details>
-
-      <details class="card" data-classes="bus trolleybus" open>
-        <summary><span>5</span> Физика дороги</summary>
-        <div class="grid-3">
-          <label class="field"><span>Макс. скорость, км/ч</span><input data-field="maxSpeedKmh" type="number" step="1" min="1" /></label>
-          <label class="field"><span>Разгон, м/с²</span><input data-field="accel" type="number" step="0.05" min="0.1" /></label>
-          <label class="field"><span>Торможение, м/с²</span><input data-field="brake" type="number" step="0.05" min="0.1" /></label>
-          <label class="field"><span>База колёс</span><input data-field="wheelbase" type="number" step="0.05" min="0.5" /></label>
-          <label class="field"><span>Колея</span><input data-field="trackWidth" type="number" step="0.05" min="0.1" /></label>
-          <label class="field"><span>Радиус колеса</span><input data-field="wheelRadius" type="number" step="0.01" min="0.05" /></label>
-          <label class="field"><span>Масса, кг</span><input data-field="massKg" type="number" step="50" min="100" /></label>
-          <label class="field"><span>Мощность, кВт</span><input data-field="enginePowerKw" type="number" step="5" min="1" /></label>
-          <label class="field"><span>Сила тяги, Н</span><input data-field="maxDriveForceN" type="number" step="500" min="100" /></label>
-          <label class="field"><span>Сила тормозов, Н</span><input data-field="brakeForceN" type="number" step="1000" min="100" /></label>
-          <label class="field"><span>Центр масс, y</span><input data-field="centreOfMass" type="number" step="0.05" min="0.1" /></label>
-          <label class="field"><span>Поворот колёс, °</span><input data-field="maxSteerDegrees" type="number" step="1" min="1" max="60" /></label>
-          <label class="field"><span>Крен на g, °</span><input data-field="rollDegreesPerG" type="number" step="0.5" min="0" max="15" /></label>
-          <label class="field"><span>Сцепление, g</span><input data-field="gripG" type="number" step="0.05" min="0.1" max="4" /></label>
-          <label class="field"><span>Drag area</span><input data-field="dragArea" type="number" step="0.1" min="0" /></label>
-          <label class="field"><span>Качение</span><input data-field="rollingResistance" type="number" step="0.002" min="0" max="0.2" /></label>
-          <label class="field"><span>Клевок на g, °</span><input data-field="pitchDegreesPerG" type="number" step="0.5" min="0" max="20" /></label>
-        </div>
-      </details>
-
-      <details class="card" data-classes="tram train" open>
-        <summary><span>5</span> Состав и ход</summary>
-        <div class="grid-3">
-          <label class="field"><span>Макс. скорость, км/ч</span><input data-field="maxSpeedKmh" type="number" step="1" min="1" /></label>
-          <label class="field"><span>Разгон, м/с²</span><input data-field="accel" type="number" step="0.05" min="0.1" /></label>
-          <label class="field"><span>Торможение, м/с²</span><input data-field="brake" type="number" step="0.05" min="0.1" /></label>
-          <label class="field"><span>Вагонов в составе (по умолчанию)</span><input data-field="cars" type="number" step="1" min="1" max="32" /></label>
-          <label class="field"><span>Множитель скорости в кривых</span><input data-field="curveSpeedFactor" type="number" step="0.05" min="0.05" max="1" /></label>
-        </div>
-      </details>
-
-      <details class="card" id="cardPack">
-        <summary><span>6</span> Пак, звуки и Core</summary>
-        <div class="grid-2">
-          <label class="field">
-            <span>Автор</span>
-            <input data-field="author" type="text" maxlength="48" />
-          </label>
-          <label class="field">
-            <span>Лицензия</span>
-            <input data-field="license" type="text" maxlength="48" />
-          </label>
-          <label class="field" data-classes="bus">
-            <span>Звуки</span>
-            <select data-field="soundsMode">
-              <option value="none">Без звуков</option>
-              <option value="liaz_core">Общий банк LiAZ из Core (liazbus_*)</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>RailFlow Core (подпись)</span>
-            <input data-field="coreLabel" type="text" maxlength="32" />
-          </label>
-          <div class="field wide">
-            <span>RailFlow Core в зависимостях манифеста: major / minor / patch</span>
-            <div class="inline-pair three">
-              <input data-field="coreMajor" type="number" min="0" max="255" step="1" aria-label="Core major" />
-              <input data-field="coreMinor" type="number" min="0" max="255" step="1" aria-label="Core minor" />
-              <input data-field="corePatch" type="number" min="0" max="255" step="1" aria-label="Core patch" />
-            </div>
-            <small>Должно совпадать с установленным Core. Сейчас в репозитории: <code>1.0-2749 → [1, 10, 189]</code>.</small>
           </div>
-        </div>
-        <p class="hint">Звук LiAZ доступен только классу «Автобус» и ссылается на банк <code>liazbus_*</code> из RailFlow Core (файлы звуков в пак не входят). Для остальных классов добавьте свои звуки позже в <code>sounds/sound_definitions.json</code> и поле <code>sounds</code> в <code>scripts/main.js</code>.</p>
-      </details>
+          <p class="hint">Геометрия повторяет технологию трамвайных путей RailFlow Core: цепочка <code>sec1…secN</code>, контактные провода на высоте 6 и 6.7 блока, подвес на каждом звене, столбы с консолью на первом звене куска. Превью справа показывает цепь; ползунки «Поворот» и «Наклон» крутят каждый линк, как на реальной кривой.</p>
+        </details>
+      </div>
     </section>
 
     <div class="side">
-      <section class="panel preview" id="panel-preview" aria-label="Превью">
+      <section class="panel preview" id="panel-preview" aria-label="3D-превью">
         <div class="card preview-card" id="cardPreview">
           <div class="card-head">
-            <h2>Коллизия и двери</h2>
+            <h2 id="previewTitle">3D-превью модели</h2>
             <span class="pill" id="animReadout">0%</span>
           </div>
-          <div class="canvas-wrap">
-            <canvas id="topCanvas" width="560" height="620" aria-label="Вид сверху: двери и хитбокс"></canvas>
+          <div class="canvas-wrap view3d-wrap">
+            <canvas id="view3d" width="800" height="560" aria-label="3D-превью модели с анимациями"></canvas>
+            <div id="webglFallback" class="fallback-message" hidden>WebGL недоступен в этом браузере — 3D-превью не работает, но файлы пака всё равно собираются.</div>
           </div>
-          <div class="door-controls">
+          <div class="orbit-row">
+            <span class="hint">Потяните мышью/пальцем — вращать · колесо/щипок — масштаб</span>
+            <button type="button" class="btn ghost small" id="resetCamera">Сброс камеры</button>
+          </div>
+          <div class="door-controls" id="doorControls">
             <button type="button" class="btn primary small" id="doorPlay">Пауза</button>
             <button type="button" class="btn ghost small" id="doorOpen">Открыть</button>
             <button type="button" class="btn ghost small" id="doorClose">Закрыть</button>
             <input type="range" id="doorSlider" min="0" max="1000" value="0" step="1" aria-label="Открытие дверей" />
           </div>
+          <div class="door-controls" id="articulationControls" hidden>
+            <label class="slider-label" for="artSlider">Гармошка, °</label>
+            <input type="range" id="artSlider" min="-35" max="35" value="0" step="1" />
+            <span class="pill" id="artReadout">0°</span>
+          </div>
+          <div class="door-controls rail-controls" id="railControls" hidden>
+            <label class="slider-label" for="railYaw">Поворот, °</label>
+            <input type="range" id="railYaw" min="-30" max="30" value="0" step="1" />
+            <span class="pill" id="railYawReadout">0°</span>
+            <label class="slider-label" for="railPitch">Наклон, °</label>
+            <input type="range" id="railPitch" min="-25" max="25" value="0" step="1" />
+            <span class="pill" id="railPitchReadout">0°</span>
+          </div>
           <div class="legend">
             <span><i style="background:#ff5d5d"></i> хитбокс</span>
             <span><i id="legendDoor" style="background:#f2c14e"></i> створки</span>
-            <span><i style="background:#8fb7d8"></i> провод КС / оси</span>
             <span id="animTicks" class="muted"></span>
           </div>
-          <div class="canvas-wrap front-wrap">
+          <div class="canvas-wrap front-wrap" id="frontWrap">
             <canvas id="frontCanvas" width="560" height="300" aria-label="Вид спереди: габарит и хитбокс"></canvas>
           </div>
           <div class="stats" id="stats"></div>
@@ -301,7 +354,7 @@
       <section class="panel files" id="panel-files" aria-label="Файлы пака">
         <div class="card files-card" id="cardFiles">
           <div class="card-head">
-            <h2>Готовый пак</h2>
+            <h2>Готовый BP + RP</h2>
             <span class="pill" id="fileCount">—</span>
           </div>
           <div class="file-actions">
