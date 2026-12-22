@@ -8,8 +8,8 @@
  */
 
 export const CORE_INFO = {
-  label: '1.0-2749',
-  triple: [1, 10, 189],
+  label: '1.0-2750',
+  triple: [1, 10, 190],
   bpUuid: '37a3ecef-6585-41bb-9419-9847695ceb53',
   rpUuid: '911e0b2b-3513-482b-af09-ec55ad35b125',
 };
