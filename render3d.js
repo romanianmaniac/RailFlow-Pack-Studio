@@ -90,11 +90,19 @@ function rotationZ(deg) {
 function eulerMatrix(rot) {
   return multiply(rotationZ(rot[2] ?? 0), multiply(rotationY(rot[1] ?? 0), rotationX(rot[0] ?? 0)));
 }
-function fromTRS(pivot, rotation, position) {
+function scaleMatrix(scale) {
+  const m = identity();
+  m[0] = scale?.[0] ?? 1;
+  m[5] = scale?.[1] ?? 1;
+  m[10] = scale?.[2] ?? 1;
+  return m;
+}
+function fromTRS(pivot, rotation, position, scale = null) {
   const p = translation(pivot[0], pivot[1], pivot[2]);
   const pinv = translation(-pivot[0], -pivot[1], -pivot[2]);
   const t = translation(position?.[0] ?? 0, position?.[1] ?? 0, position?.[2] ?? 0);
-  return multiply(p, multiply(t, multiply(eulerMatrix(rotation ?? [0, 0, 0]), pinv)));
+  const s = scale ? scaleMatrix(scale) : identity();
+  return multiply(p, multiply(t, multiply(eulerMatrix(rotation ?? [0, 0, 0]), multiply(s, pinv))));
 }
 function perspective(fovy, aspect, near, far) {
   const f = 1 / Math.tan(fovy / 2);
@@ -520,6 +528,7 @@ export class ModelRenderer3D {
         bone.pivot,
         anim?.rotation ?? bone.rotation,
         anim?.position ?? [0, 0, 0],
+        anim?.scale ?? null,
       );
       const parentIndex = bone.parent != null ? byName.get(bone.parent) : null;
       const world = parentIndex != null ? multiply(computeWorld(parentIndex, stack + 1), local) : local;

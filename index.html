@@ -217,6 +217,12 @@
         <details class="card" data-classes="tram train" open>
           <summary><span>6</span> Состав и секции</summary>
           <div class="grid-3">
+            <label class="field"><span>Режим состава</span>
+              <select data-field="consistMode">
+                <option value="sections">Секции: front / middle / rear</option>
+                <option value="ed4m">Электропоезд: Пг / Мп / Пп (ED4M)</option>
+              </select>
+            </label>
             <label class="field"><span>Макс. скорость, км/ч</span><input data-field="maxSpeedKmh" type="number" step="1" min="1" /></label>
             <label class="field"><span>Разгон, м/с²</span><input data-field="accel" type="number" step="0.05" min="0.1" /></label>
             <label class="field"><span>Торможение, м/с²</span><input data-field="brake" type="number" step="0.05" min="0.1" /></label>
@@ -232,6 +238,35 @@
             <label class="field"><span>Множитель скорости в кривых</span><input data-field="curveSpeedFactor" type="number" step="0.05" min="0.05" max="1" /></label>
           </div>
           <p class="hint">Для многосекционного состава студия создаст сущности <code>_front</code>, <code>_middle</code>, <code>_rear</code> и пропишет <code>carEntities</code>/<code>carLengths</code>; для двухсекционного — <code>_front</code> и <code>_rear</code>. Сейчас все секции используют загруженную модель; заменить отдельную секцию можно в её entity-файле позже.</p>
+        </details>
+
+        <details class="card" id="cardEd4m" data-classes="train" data-ed4m hidden>
+          <summary><span>6а</span> Электропоезд: Пг / Мп / Пп, хитбоксы и состав</summary>
+          <p class="hint">Режим <b>Электропоезд (ED4M)</b>: студия создаёт три типа вагонов — головной <code>_head</code>, моторный <code>_motor</code> с токоприёмником и прицепной <code>_trailer</code>, — а в <code>scripts/main.js</code> пишет <code>consists</code> (составы 4/6/8/9/10/11 вагонов с разворотами <code>Мп^</code>/<code>^Мп</code>) и <code>boardingZones</code> (4 хитбокса дверей на вагон).</p>
+          <div id="consistPreview" class="consist-preview"></div>
+          <h4 class="mini-title">Длины вагонов и ход дверей</h4>
+          <div class="grid-3">
+            <label class="field"><span>Длина Пг, блоки</span><input data-field="trainEd4mHeadLength" type="number" step="0.01" min="1" /></label>
+            <label class="field"><span>Длина Мп, блоки</span><input data-field="trainEd4mMotorLength" type="number" step="0.01" min="1" /></label>
+            <label class="field"><span>Длина Пп, блоки</span><input data-field="trainEd4mTrailerLength" type="number" step="0.01" min="1" /></label>
+            <label class="field"><span>Ход створки (travel), блоки</span><input data-field="trainEd4mTravel" type="number" step="0.001" min="0.05" /></label>
+            <label class="field"><span>Вынос (plug), блоки</span><input data-field="trainEd4mPlug" type="number" step="0.001" min="0" /></label>
+            <label class="field"><span>Полудлина хитбокса, блоки</span><input data-field="trainEd4mHalfZone" type="number" step="0.01" min="0.1" /></label>
+          </div>
+          <h4 class="mini-title">4 хитбокса дверей на вагон — тамбуры по бортам</h4>
+          <div class="grid-3">
+            <label class="field"><span>Пг · тамбур +Z</span><input data-field="trainEd4mHeadPos" type="number" step="0.01" /></label>
+            <label class="field"><span>Пг · тамбур −Z</span><input data-field="trainEd4mHeadNeg" type="number" step="0.01" /></label>
+            <span class="hint align-end">головной: дверь за кабиной и у сцепки</span>
+            <label class="field"><span>Мп · тамбур +Z</span><input data-field="trainEd4mMotorPos" type="number" step="0.01" /></label>
+            <label class="field"><span>Мп · тамбур −Z</span><input data-field="trainEd4mMotorNeg" type="number" step="0.01" /></label>
+            <span class="hint align-end">моторный: два симметричных тамбура</span>
+            <label class="field"><span>Пп · тамбур +Z</span><input data-field="trainEd4mTrailerPos" type="number" step="0.01" /></label>
+            <label class="field"><span>Пп · тамбур −Z</span><input data-field="trainEd4mTrailerNeg" type="number" step="0.01" /></label>
+            <span class="hint align-end">прицепной: только в составах длиннее 4 вагонов</span>
+          </div>
+          <canvas id="zoneMap" width="880" height="260" aria-label="Схема четырёх хитбоксов дверей на вагон"></canvas>
+          <p class="hint">Левый и правый борт у каждого тамбура — всего <b>4 зоны</b> на вагон. Вход срабатывает только у открытой двери и ставит игрока в <code>enterZ ?? z</code> — в тамбур двери, а не в центр вагона. <code>reversed</code> и <code>pantographs</code> студия считает сама по схеме состава.</p>
         </details>
 
         <details class="card" id="cardPack">
@@ -325,6 +360,10 @@
             <button type="button" class="btn ghost small" id="doorOpen">Открыть</button>
             <button type="button" class="btn ghost small" id="doorClose">Закрыть</button>
             <input type="range" id="doorSlider" min="0" max="1000" value="0" step="1" aria-label="Открытие дверей" />
+          </div>
+          <div class="door-controls" id="ed4mControls" hidden>
+            <button type="button" class="btn ghost small" id="pantToggle">Токоприёмник: поднят</button>
+            <span class="pill" id="ed4mReadout">Пг · Мп · Пп · 4 хитбокса/вагон</span>
           </div>
           <div class="door-controls" id="articulationControls" hidden>
             <label class="slider-label" for="artSlider">Гармошка, °</label>

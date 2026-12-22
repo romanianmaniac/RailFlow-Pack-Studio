@@ -47,6 +47,7 @@ const state = {
   previewUrl: null,
   anim: { mode: 'auto', phase: 'open', progress: 0, wait: 0, last: 0 },
   articulation: 0,
+  pantUp: 1,
   railYaw: 0,
   railPitch: 0,
   refreshQueued: false,
@@ -170,6 +171,8 @@ function syncClassUI() {
   for (const el of $$('[data-classes]')) {
     el.hidden = !el.dataset.classes.split(/\s+/).includes(cls);
   }
+  const ed4m = cls === 'train' && state.config.consistMode === 'ed4m';
+  for (const el of $$('[data-ed4m]')) el.hidden = !ed4m;
   for (const el of $$('[data-styles]')) {
     el.hidden = !el.dataset.styles.split(/\s+/).includes(state.config.doorStyle);
   }
@@ -421,6 +424,14 @@ function refresh() {
     updateRendererForProject(project);
     drawFront(project.config, project.layout);
   }
+  const ed4mActive = state.mode === 'vehicle' && state.project?.config?.consistMode === 'ed4m' && state.project?.config?.vehicleClass === 'train';
+  $('#ed4mControls').hidden = !ed4mActive;
+  if (ed4mActive) {
+    $('#ed4mReadout').textContent = 'Пг · Мп · Пп · 4 хитбокса/вагон';
+    $('#pantToggle').textContent = `Токоприёмник: ${state.pantUp ? 'поднят' : 'опущен'}`;
+    drawConsistPreview(state.project);
+    drawZoneMap(state.project.config);
+  }
   $('#articulationControls').hidden = !(state.mode === 'vehicle' && state.project?.config?.articulated);
 }
 
@@ -513,6 +524,108 @@ function drawFront(cfg, layout) {
   ctx.restore();
 }
 
+// Live consist strip for ED4M: shows the exact formation the studio writes to
+// scripts/main.js for the chosen number of cars.
+function drawConsistPreview(project) {
+  const box = $('#consistPreview');
+  if (!box) return;
+  const total = project.config.cars;
+  const consist = project.definition?.consists?.[String(total)];
+  if (!consist) { box.innerHTML = ''; return; }
+  const kindOf = (id) => id.endsWith('_head') ? 'head' : id.endsWith('_motor') ? 'motor' : id.endsWith('_trailer') ? 'trailer' : '';
+  const label = { head: 'Пг', motor: 'Мп', trailer: 'Пп' };
+  const rev = new Set(consist.reversed || []);
+  const pant = new Set(consist.pantographs || []);
+  const cars = consist.cars.map((id, i) => {
+    const kind = kindOf(id);
+    let text = label[kind] || '?';
+    if (kind === 'motor') text = rev.has(i) ? 'Мп^' : '^Мп';
+    else if (rev.has(i)) text = `${label[kind]}↺`;
+    const cls = ['cp-car', kind, rev.has(i) ? 'rev' : '', pant.has(i) ? 'pant' : ''].join(' ');
+    return `<span class="${cls}" title="вагон ${i + 1}${rev.has(i) ? ' · развёрнут на 180°' : ''}${pant.has(i) ? ' · токоприёмник поднят' : ''}">${text}</span>`;
+  });
+  const trailers = consist.cars.some((id) => id.endsWith('_trailer'));
+  box.innerHTML = `<div class="cp-head"><b>Состав ${total} вагонов</b><span>${trailers ? 'прицепные Пп есть' : 'без прицепных'} · Мп^ развёрнут · ^Мп обычный</span></div><div class="cp-strip">${cars.join('<i class="cp-couple"></i>')}</div><div class="cp-meta">reversed: [${(consist.reversed || []).join(', ') || '—'}] · pantographs: [${(consist.pantographs || []).join(', ') || '—'}] · заводские схемы: 4 / 6 / 8 / 9 / 10 / 11</div>`;
+}
+
+// Top-down doorway hitbox diagram for the ED4M consist mode.
+function drawZoneMap(cfg) {
+  const canvas = $('#zoneMap');
+  if (!canvas) return;
+  const ctx = setup2d(canvas);
+  const W = canvas.width;
+  const H = canvas.height;
+  const rows = [
+    { label: 'Пг', name: 'головной', length: cfg.trainEd4mHeadLength, pos: cfg.trainEd4mHeadPos, neg: cfg.trainEd4mHeadNeg },
+    { label: 'Мп', name: 'моторный', length: cfg.trainEd4mMotorLength, pos: cfg.trainEd4mMotorPos, neg: cfg.trainEd4mMotorNeg },
+    { label: 'Пп', name: 'прицепной', length: cfg.trainEd4mTrailerLength, pos: cfg.trainEd4mTrailerPos, neg: cfg.trainEd4mTrailerNeg },
+  ];
+  const left = 126;
+  const right = W - 24;
+  const maxLen = Math.max(...rows.map((r) => r.length), 1);
+  const scale = (right - left - 46) / (maxLen + 1);
+  const half = Math.max(0.1, cfg.trainEd4mHalfZone);
+  const rowH = 74;
+  const bodyH = 34;
+  rows.forEach((row, i) => {
+    const y = 12 + i * rowH;
+    const cy = y + 24;
+    const lengthPx = row.length * scale;
+    const mid = left + 22 + (right - left - 46) / 2;
+    const x0 = mid - lengthPx / 2;
+    // row label
+    ctx.fillStyle = 'rgba(232, 241, 250, 0.92)';
+    ctx.font = '700 17px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${row.label} · ${row.name}`, 14, y + 20);
+    ctx.fillStyle = 'rgba(143, 164, 184, 0.95)';
+    ctx.font = '11px ui-monospace, Menlo, monospace';
+    ctx.fillText(`${row.length.toFixed(2)} бл.`, 14, y + 38);
+    // car shell
+    const bodyGrad = ctx.createLinearGradient(0, cy - bodyH / 2, 0, cy + bodyH / 2);
+    bodyGrad.addColorStop(0, 'rgba(34, 54, 72, 0.95)');
+    bodyGrad.addColorStop(1, 'rgba(20, 34, 48, 0.95)');
+    ctx.fillStyle = bodyGrad;
+    ctx.fillRect(x0, cy - bodyH / 2, lengthPx, bodyH);
+    ctx.strokeStyle = 'rgba(120, 168, 198, 0.65)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x0 + 0.5, cy - bodyH / 2 + 0.5, lengthPx - 1, bodyH - 1);
+    // nose direction arrow + centre marker
+    ctx.fillStyle = 'rgba(88, 214, 194, 0.95)';
+    ctx.font = '600 10px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('+Z нос →', mid, cy + 4);
+    ctx.fillStyle = 'rgba(242, 193, 78, 0.95)';
+    ctx.fillText('центр (не вход)', mid, cy + 54 > y + rowH - 3 ? cy + bodyH / 2 + 26 : cy + bodyH / 2 + 26);
+    // 4 doorway hitboxes: left flank (top), right flank (bottom), two vestibules each
+    for (const z of [row.pos, row.neg]) {
+      const cx = mid + z * scale;
+      const w = Math.max(10, half * 2 * scale);
+      for (const side of ['left', 'right']) {
+        const hy = side === 'left' ? cy - bodyH / 2 - 13 : cy + bodyH / 2 + 3;
+        ctx.fillStyle = 'rgba(255, 107, 107, 0.30)';
+        ctx.fillRect(cx - w / 2, hy, w, 10);
+        ctx.strokeStyle = '#ff6b6b';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(cx - w / 2 + 0.5, hy + 0.5, w - 1, 9);
+        ctx.fillStyle = 'rgba(255, 168, 168, 0.96)';
+        ctx.font = '600 11px ui-monospace, Menlo, monospace';
+        ctx.textAlign = 'center';
+        const label = `${z > 0 ? '+' : '−'}${Math.abs(z).toFixed(2)}`;
+        ctx.fillText(label, cx, side === 'left' ? hy - 3 : hy + 21);
+      }
+    }
+    ctx.fillStyle = 'rgba(255, 154, 154, 0.9)';
+    ctx.font = '600 11px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('4 хитбокса', W - 14, y + 38);
+  });
+  ctx.fillStyle = 'rgba(143, 164, 184, 0.9)';
+  ctx.font = '11px ui-monospace, Menlo, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('Вид сверху · сверху левый борт (+X), снизу правый борт (−X) · вход у двери ставит в тамбур (z зоны)', 14, H - 12);
+}
+
 // ---------------------------------------------------------------------------
 // Animation loop + 3D render
 // ---------------------------------------------------------------------------
@@ -553,7 +666,7 @@ function animate(now) {
         $('#doorSlider').value = String(Math.round(anim.progress * 1000));
         if (anim.progress <= 0) anim.mode = 'paused';
       }
-      const transforms = previewBoneTransforms(cfg, project.layout, project.mapping, anim.progress, state.articulation);
+      const transforms = previewBoneTransforms(cfg, project.layout, project.mapping, anim.progress, state.articulation, state.pantUp);
       renderer.render(transforms, { width: cfg.collisionWidth, height: cfg.collisionHeight });
       $('#animReadout').textContent = `${Math.round(anim.progress * 100)}%`;
     }
@@ -627,6 +740,23 @@ function wireEvents() {
           setFieldValue('data-field', 'doorConfig', state.config.doorConfig);
         }
       }
+      if (key === 'consistMode' && state.mode === 'vehicle' && String(state.config.consistMode) === 'ed4m') {
+        // ED4M is always a train with plug doors on both flanks and walk-in
+        // saloon. Sync the dependent fields so the user does not have to.
+        state.config.vehicleClass = 'train';
+        state.config.doorStyle = 'plug';
+        state.config.doorSide = 'both';
+        state.config.standIn = true;
+        state.config.doorConfig = '2-2';
+        state.pantUp = 1;
+        for (const [f, v] of Object.entries({
+          vehicleClass: 'train',
+          doorStyle: 'plug',
+          doorSide: 'both',
+          standIn: true,
+          doorConfig: '2-2',
+        })) setFieldValue('data-field', f, v);
+      }
       scheduleRefresh();
     };
     el.addEventListener('input', handler);
@@ -650,6 +780,7 @@ function wireEvents() {
         ...DEFAULT_CONFIG,
         ...preset,
         vehicleClass: key,
+        consistMode: 'sections',
         author: state.config.author,
         license: state.config.license,
         coreLabel: state.config.coreLabel,
@@ -658,6 +789,7 @@ function wireEvents() {
         corePatch: state.config.corePatch,
         soundsMode: key === 'bus' ? state.config.soundsMode : 'none',
       };
+      state.pantUp = 1;
       applyVehicleConfigToInputs();
       syncClassUI();
       refresh();
@@ -804,6 +936,11 @@ function wireEvents() {
   });
   $('#doorOpen').addEventListener('click', () => { state.anim.mode = 'open'; $('#doorPlay').textContent = 'Пуск'; });
   $('#doorClose').addEventListener('click', () => { state.anim.mode = 'close'; $('#doorPlay').textContent = 'Пуск'; });
+  $('#pantToggle').addEventListener('click', () => {
+    state.pantUp = state.pantUp ? 0 : 1;
+    $('#pantToggle').textContent = `Токоприёмник: ${state.pantUp ? 'поднят' : 'опущен'}`;
+    toast(state.pantUp ? 'Токоприёмник поднят' : 'Токоприёмник опущен');
+  });
   $('#doorSlider').addEventListener('input', (e) => {
     state.anim.mode = 'paused';
     state.anim.progress = Number(e.target.value) / 1000;

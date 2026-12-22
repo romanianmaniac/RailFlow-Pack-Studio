@@ -88,6 +88,19 @@ const BASE_CONFIG = {
   accel: 1.3,
   brake: 4.8,
   cars: 1,
+  consistMode: 'sections',
+  trainEd4mHeadLength: 22.38,
+  trainEd4mMotorLength: 23.35,
+  trainEd4mTrailerLength: 23.33,
+  trainEd4mTravel: 0.598,
+  trainEd4mPlug: 0.057,
+  trainEd4mHalfZone: 0.75,
+  trainEd4mHeadPos: 5.81,
+  trainEd4mHeadNeg: -8.87,
+  trainEd4mMotorPos: 9.31,
+  trainEd4mMotorNeg: -9.31,
+  trainEd4mTrailerPos: 9.31,
+  trainEd4mTrailerNeg: -9.31,
   curveSpeedFactor: 0.7,
   doorConfig: '1-2-1',
   doorStyle: 'swinging',
@@ -224,6 +237,7 @@ export const PRESETS = {
     standIn: true,
     floorHeight: 0.9,
     cars: 4,
+    consistMode: 'sections',
     sections: 'front_middle_rear',
     maxSpeedKmh: 90,
     accel: 1.2,
@@ -247,6 +261,10 @@ const NUMERIC_FIELDS = [
   'maxSteerDegrees', 'rollDegreesPerG', 'gripG', 'massKg', 'enginePowerKw',
   'maxDriveForceN', 'brakeForceN', 'dragArea', 'rollingResistance',
   'pitchDegreesPerG', 'maxSpeedKmh', 'accel', 'brake', 'cars',
+  'trainEd4mHeadLength', 'trainEd4mMotorLength', 'trainEd4mTrailerLength',
+  'trainEd4mTravel', 'trainEd4mPlug', 'trainEd4mHalfZone',
+  'trainEd4mHeadPos', 'trainEd4mHeadNeg', 'trainEd4mMotorPos',
+  'trainEd4mMotorNeg', 'trainEd4mTrailerPos', 'trainEd4mTrailerNeg',
   'curveSpeedFactor', 'aperture', 'reach', 'fold', 'openTicks', 'closeTicks',
   'trolleyReach', 'wireHeight', 'wireSpacing', 'coreMajor', 'coreMinor',
   'corePatch',
@@ -351,6 +369,18 @@ export function normalizeConfig(raw = {}) {
   }
   config.vehicleClass = CLASSES[merged.vehicleClass] ? merged.vehicleClass : 'bus';
   const meta = CLASSES[config.vehicleClass];
+  config.consistMode =
+    config.vehicleClass === 'train' && merged.consistMode === 'ed4m'
+      ? 'ed4m'
+      : 'sections';
+  if (config.consistMode === 'ed4m') {
+    // ED4M mode has its own plug-sliding kinematics, both flanks and walk-in
+    // saloon; the generic door fields are kept out of the way.
+    config.doorStyle = 'plug';
+    config.doorSide = 'both';
+    config.standIn = true;
+    if (!config.sections || config.sections === 'single') config.sections = 'front_middle_rear';
+  }
   config.name = String(merged.name ?? '').trim() || BASE_CONFIG.name;
   config.packName = String(merged.packName ?? '').trim() || `${config.name} - RailFlow`;
   config.id = String(merged.id ?? '').trim().toLowerCase();
@@ -374,6 +404,9 @@ export function normalizeConfig(raw = {}) {
     config.doorSide = meta.road ? 'right' : 'both';
   }
   config.doorConfig = String(merged.doorConfig ?? fallbackDoorConfig(config.doorStyle, config.vehicleClass)).trim();
+  if (config.consistMode === 'ed4m' && (!config.doorConfig || config.doorConfig.includes('+'))) {
+    config.doorConfig = '2-2';
+  }
   config.aperture = clamp(config.aperture, 0.3, 8);
   config.fold = clamp(config.fold, 0, 1);
   config.reach = (config.doorStyle === 'swinging' || config.doorStyle === 'plug')
@@ -451,6 +484,25 @@ export function normalizeConfig(raw = {}) {
   }
   if (config.vehicleClass === 'tram' && config.sections === 'front_middle_rear' && config.cars < 3) {
     warnings.push('Для секций front+middle+rear лучше указать минимум 3 вагона.');
+  }
+  if (config.consistMode === 'ed4m') {
+    for (const [key, label] of [
+      ['trainEd4mHeadLength', 'Длина головного Пг'],
+      ['trainEd4mMotorLength', 'Длина моторного Мп'],
+      ['trainEd4mTrailerLength', 'Длина прицепного Пп'],
+      ['trainEd4mTravel', 'Ход створки ED4M'],
+    ]) {
+      if (!(config[key] > 0)) errors.push(`${label} должна быть больше 0.`);
+    }
+    if (!(config.trainEd4mPlug >= 0 && config.trainEd4mPlug <= 4)) {
+      errors.push('Вынос створки ED4M должен быть 0…4 блока.');
+    }
+    if (!(config.trainEd4mHalfZone > 0 && config.trainEd4mHalfZone <= 8)) {
+      errors.push('Полудлина хитбокса двери должна быть 0…8 блоков.');
+    }
+    for (const key of ['trainEd4mHeadPos', 'trainEd4mHeadNeg', 'trainEd4mMotorPos', 'trainEd4mMotorNeg', 'trainEd4mTrailerPos', 'trainEd4mTrailerNeg']) {
+      if (!(Math.abs(config[key]) <= 32)) errors.push('Координата тамбура должна быть в пределах ±32 блоков.');
+    }
   }
   if (!(config.coreMajor >= 0 && config.coreMajor <= 255) ||
       !(config.coreMinor >= 0 && config.coreMinor <= 255) ||
@@ -661,6 +713,21 @@ export function computeLayout(cfg) {
 /** Logical bones required for animation and preview mapping. */
 export function requiredBones(cfg, layout) {
   const meta = layout.meta;
+  if (cfg.consistMode === 'ed4m' && !meta.road) {
+    return [
+      { logical: 'ed4m_door_left_p', defaultName: 'door_left_p', kind: 'door', group: 'Двери ED4M · левый борт', label: 'Левая сторона — створка +Z (door_left_p)', optional: false },
+      { logical: 'ed4m_door_left_n', defaultName: 'door_left_n', kind: 'door', group: 'Двери ED4M · левый борт', label: 'Левая сторона — створка −Z (door_left_n)', optional: false },
+      { logical: 'ed4m_door_right_p', defaultName: 'door_right_p', kind: 'door', group: 'Двери ED4M · правый борт', label: 'Правая сторона — створка +Z (door_right_p)', optional: false },
+      { logical: 'ed4m_door_right_n', defaultName: 'door_right_n', kind: 'door', group: 'Двери ED4M · правый борт', label: 'Правая сторона — створка −Z (door_right_n)', optional: false },
+      { logical: 'ed4m_pantograph', defaultName: 'pantograph', kind: 'pantograph', group: 'Токоприёмник', label: 'Токоприёмник — складывание (pantograph)', optional: true },
+      { logical: 'ed4m_bogie_f', defaultName: 'bogie_f', kind: 'wheel', group: 'Тележки и колёса', label: 'Передняя тележка (bogie_f)', optional: true },
+      { logical: 'ed4m_bogie_r', defaultName: 'bogie_r', kind: 'wheel', group: 'Тележки и колёса', label: 'Задняя тележка (bogie_r)', optional: true },
+      { logical: 'ed4m_wheel_1', defaultName: 'wheel_1', kind: 'wheel', group: 'Тележки и колёса', label: 'Колесо 1 (wheel_1)', optional: true },
+      { logical: 'ed4m_wheel_2', defaultName: 'wheel_2', kind: 'wheel', group: 'Тележки и колёса', label: 'Колесо 2 (wheel_2)', optional: true },
+      { logical: 'ed4m_wheel_3', defaultName: 'wheel_3', kind: 'wheel', group: 'Тележки и колёса', label: 'Колесо 3 (wheel_3)', optional: true },
+      { logical: 'ed4m_wheel_4', defaultName: 'wheel_4', kind: 'wheel', group: 'Тележки и колёса', label: 'Колесо 4 (wheel_4)', optional: true },
+    ];
+  }
   const list = [];
   for (const unit of layout.units) {
     const label = `двер${unit.doorwayNumber} · ${unit.folding ? (unit.groupIndex === 0 ? 'A' : 'B') : 'створка ' + (unit.leafIndex + 1)}`;
@@ -814,6 +881,23 @@ export function buildDoorsAnimation(cfg, layout, mapping) {
   const meta = layout.meta;
   const ns = cfg.id.split(':')[0];
   const local = cfg.id.split(':')[1];
+  if (cfg.consistMode === 'ed4m' && !meta.road) {
+    const bones = {};
+    const put = (logical, bone) => {
+      const name = mapping[logical];
+      if (name) bones[name] = bone;
+    };
+    put('ed4m_door_left_p', { position: ['16 * v.rf_out_l', 0, '16 * v.rf_slide_l'] });
+    put('ed4m_door_left_n', { position: ['16 * v.rf_out_l', 0, '-16 * v.rf_slide_l'] });
+    put('ed4m_door_right_p', { position: ['-16 * v.rf_out_r', 0, '16 * v.rf_slide_r'] });
+    put('ed4m_door_right_n', { position: ['-16 * v.rf_out_r', 0, '-16 * v.rf_slide_r'] });
+    return {
+      format_version: '1.10.0',
+      animations: {
+        [`animation.${ns}.${local}.doors`]: { loop: true, bones },
+      },
+    };
+  }
   const bones = {};
   for (const unit of layout.units) {
     const exp = unitExpressions(cfg, layout, unit);
@@ -848,9 +932,27 @@ export function buildDoorsAnimation(cfg, layout, mapping) {
 }
 
 export function buildWheelsAnimation(cfg, layout, mapping) {
-  if (!layout.meta.road) return null;
   const ns = cfg.id.split(':')[0];
   const local = cfg.id.split(':')[1];
+  if (cfg.consistMode === 'ed4m' && !layout.meta.road) {
+    const bones = {};
+    for (const bogie of ['ed4m_bogie_f', 'ed4m_bogie_r']) {
+      const name = mapping[bogie];
+      if (name) bones[name] = { rotation: [0, 'v.rf_bogie_yaw', 0] };
+    }
+    for (const n of [1, 2, 3, 4]) {
+      const name = mapping[`ed4m_wheel_${n}`];
+      if (name) bones[name] = { rotation: ['v.rf_wheel_spin', 0, 0] };
+    }
+    if (Object.keys(bones).length === 0) return null;
+    return {
+      format_version: '1.10.0',
+      animations: {
+        [`animation.${ns}.${local}.wheels`]: { loop: true, bones },
+      },
+    };
+  }
+  if (!layout.meta.road) return null;
   const bones = {};
   for (const logical of ['wheel_fl', 'wheel_fr', 'wheel_bl', 'wheel_br']) {
     const actual = mapping[logical];
@@ -1447,12 +1549,105 @@ function buildBusDefinition(cfg, layout) {
   };
 }
 
+const ED4M_SCHEMES = {
+  4: ['head', 'motor', 'motor', 'head'],
+  6: ['head', 'motor', 'trailer', 'motor', 'motor', 'head'],
+  8: ['head', 'motor', 'trailer', 'motor', 'motor', 'trailer', 'motor', 'head'],
+  9: ['head', 'motor', 'motor', 'trailer', 'motor', 'trailer', 'trailer', 'motor', 'head'],
+  10: ['head', 'motor', 'trailer', 'motor', 'motor', 'trailer', 'motor', 'trailer', 'motor', 'head'],
+  11: ['head', 'motor', 'trailer', 'motor', 'motor', 'trailer', 'motor', 'trailer', 'trailer', 'motor', 'head'],
+};
+
+/** ED4M role entity ids: namespace:local_head / _motor / _trailer. */
+export function ed4mRoleIds(cfg) {
+  const ns = cfg.id.split(':')[0];
+  const local = cfg.id.split(':')[1];
+  return {
+    head: `${ns}:${local}_head`,
+    motor: `${ns}:${local}_motor`,
+    trailer: `${ns}:${local}_trailer`,
+  };
+}
+
+/**
+ * ED4M formation: rear driving car reversed; motor cars in the front half
+ * reversed so their pantograph (at +Z) faces the middle (`Мп^`), rear-half
+ * motor cars normal (`^Мп`). Every motor car raises its own pantograph.
+ */
+export function ed4mFormation(cfg, kinds) {
+  const ids = ed4mRoleIds(cfg);
+  const lengths = {
+    head: round(cfg.trainEd4mHeadLength, 3),
+    motor: round(cfg.trainEd4mMotorLength, 3),
+    trailer: round(cfg.trainEd4mTrailerLength, 3),
+  };
+  const total = kinds.length;
+  const reversed = [];
+  const pantographs = [];
+  if (total > 1) reversed.push(total - 1);
+  kinds.forEach((kind, index) => {
+    if (kind !== 'motor') return;
+    pantographs.push(index);
+    if (index < total / 2) reversed.push(index);
+  });
+  return {
+    cars: kinds.map((k) => ids[k]),
+    carLengths: kinds.map((k) => lengths[k]),
+    reversed: [...new Set(reversed)].sort((a, b) => a - b),
+    pantographs,
+  };
+}
+
+/** All formations 1…32: factory schemes 4/6/8/9/10/11, fallbacks for the rest. */
+export function ed4mConsists(cfg) {
+  const out = {};
+  for (let total = 1; total <= 32; total++) {
+    let kinds = ED4M_SCHEMES[total] ? [...ED4M_SCHEMES[total]] : null;
+    if (!kinds) {
+      if (total === 1) kinds = ['head'];
+      else if (total === 2) kinds = ['head', 'head'];
+      else {
+        kinds = ['head'];
+        for (let i = 0; i < total - 2; i++) kinds.push(i % 2 === 0 ? 'motor' : 'trailer');
+        kinds.push('head');
+      }
+    }
+    out[String(total)] = ed4mFormation(cfg, kinds);
+  }
+  return out;
+}
+
+/** Four doorway hitboxes per ED4M car type (left/right at both vestibules). */
+export function ed4mBoardingZones(cfg) {
+  const ids = ed4mRoleIds(cfg);
+  const halfLength = round(cfg.trainEd4mHalfZone, 3);
+  const make = (positiveZ, negativeZ) => [
+    { side: 'left', z: round(positiveZ, 3), halfLength },
+    { side: 'left', z: round(negativeZ, 3), halfLength },
+    { side: 'right', z: round(positiveZ, 3), halfLength },
+    { side: 'right', z: round(negativeZ, 3), halfLength },
+  ];
+  return {
+    [ids.head]: make(cfg.trainEd4mHeadPos, cfg.trainEd4mHeadNeg),
+    [ids.motor]: make(cfg.trainEd4mMotorPos, cfg.trainEd4mMotorNeg),
+    [ids.trailer]: make(cfg.trainEd4mTrailerPos, cfg.trainEd4mTrailerNeg),
+  };
+}
+
 /** Entity roles for a train/tram consist: single, front+rear or front+middle+rear. */
 export function sectionRoles(cfg) {
   const meta = CLASSES[cfg.vehicleClass];
   const ns = cfg.id.split(':')[0];
   const local = cfg.id.split(':')[1];
   if (meta.road) return [{ suffix: '', role: 'single', id: cfg.id }];
+  if (cfg.consistMode === 'ed4m') {
+    const ids = ed4mRoleIds(cfg);
+    return [
+      { suffix: '_head', role: 'head', id: ids.head },
+      { suffix: '_motor', role: 'motor', id: ids.motor },
+      { suffix: '_trailer', role: 'trailer', id: ids.trailer },
+    ];
+  }
   if (cfg.sections === 'front_rear') {
     return [
       { suffix: '_front', role: 'front', id: `${ns}:${local}_front` },
@@ -1472,6 +1667,40 @@ export function sectionRoles(cfg) {
 function buildTrainDefinition(cfg, layout) {
   const meta = layout.meta;
   const parsed = layout.parsed;
+  if (cfg.consistMode === 'ed4m') {
+    const roles = sectionRoles(cfg);
+    const headLength = round(cfg.trainEd4mHeadLength, 3);
+    const motorLength = round(cfg.trainEd4mMotorLength, 3);
+    const trailerLength = round(cfg.trainEd4mTrailerLength, 3);
+    return {
+      id: cfg.id,
+      name: cfg.name,
+      category: meta.category,
+      entityType: roles[0].id,
+      carEntities: roles.map((r) => r.id),
+      carLength: motorLength,
+      carLengths: [headLength, motorLength, trailerLength],
+      consists: ed4mConsists(cfg),
+      boardingZones: ed4mBoardingZones(cfg),
+      carWidth: round(cfg.width, 3),
+      carHeight: round(cfg.height, 3),
+      cars: Math.round(clamp(cfg.cars, 1, 32)),
+      maxSpeedKmh: round(cfg.maxSpeedKmh, 2),
+      accel: round(cfg.accel, 3),
+      brake: round(cfg.brake, 3),
+      curveSpeedFactor: round(cfg.curveSpeedFactor, 3),
+      doors: {
+        count: 2,
+        side: 'both',
+        style: 'plug',
+        travel: round(cfg.trainEd4mTravel, 3),
+        plugDepth: round(cfg.trainEd4mPlug, 3),
+        openTicks: cfg.openTicks,
+        closeTicks: cfg.closeTicks,
+      },
+      ...(cfg.standIn ? { standIn: true } : {}),
+    };
+  }
   const doorwayCount = Math.max(1, parsed.doorways.length || 1);
   const roles = sectionRoles(cfg);
   const multiple = roles.length > 1;
@@ -1659,12 +1888,14 @@ const TRAIN_PRE_ANIMATION = [
   'v.rf_roll_sway = v.rf_sway_roll_amp * 4 * v.rf_roll_sway_u * (1 - math.max(v.rf_roll_sway_u, -v.rf_roll_sway_u));',
 ];
 
-function buildTrainBehaviorEntity(cfg, layout, identifier = cfg.id) {
+function buildTrainBehaviorEntity(cfg, layout, identifier = cfg.id, role = null) {
+  const ed4m = cfg.consistMode === 'ed4m';
   const props = {
     'railflow:door_left': floatProp(0, 1),
     'railflow:door_right': floatProp(0, 1),
-    'railflow:door_travel': floatProp(0, 8, round(cfg.aperture / 2, 3)),
-    'railflow:door_plug': floatProp(0, 8, round(cfg.doorStyle === 'plug' ? cfg.reach : 0, 3)),
+    'railflow:door_travel': floatProp(0, 8, round(ed4m ? cfg.trainEd4mTravel : cfg.aperture / 2, 3)),
+    'railflow:door_plug': floatProp(0, 8, round(ed4m ? cfg.trainEd4mPlug : cfg.doorStyle === 'plug' ? cfg.reach : 0, 3)),
+    ...(ed4m && role === 'motor' ? { 'railflow:pantograph_up': floatProp(0, 1, 1) } : {}),
     'railflow:bogie_yaw': floatProp(-45, 45),
     'railflow:pitch': floatProp(-90, 90),
     'railflow:roll': floatProp(-45, 45),
@@ -1686,12 +1917,44 @@ function buildTrainBehaviorEntity(cfg, layout, identifier = cfg.id) {
   };
 }
 
-function buildClientEntity(cfg, layout, animationFiles, identifier = cfg.id) {
+function buildClientEntity(cfg, layout, animationFiles, identifier = cfg.id, role = null) {
   const meta = layout.meta;
   const ns = cfg.id.split(':')[0];
   const local = cfg.id.split(':')[1];
   const texture = `textures/entity/${ns}/${local}`;
   const geometry = `geometry.${ns}.${local}`;
+  if (cfg.consistMode === 'ed4m') {
+    const isMotor = role === 'motor';
+    const animations = {
+      doors: `animation.${ns}.${local}.doors`,
+      ...(animationFiles.wheels ? { wheels: `animation.${ns}.${local}.wheels` } : {}),
+      ...(animationFiles.pantograph && isMotor ? { pantograph: `animation.${ns}.${local}.pantograph` } : {}),
+      orientation: 'animation.railflow.train_car.orientation',
+    };
+    return {
+      format_version: '1.10.0',
+      'minecraft:client_entity': {
+        description: {
+          identifier,
+          materials: { default: 'phantom' },
+          textures: { default: texture },
+          geometry: { default: geometry },
+          render_controllers: ['controller.render.railflow_train_car'],
+          animations,
+          scripts: {
+            pre_animation: [
+              ...TRAIN_PRE_ANIMATION,
+              'v.rf_wheel_phase = v.rf_wheel_phase ?? 0;',
+              "v.rf_wheel_phase = math.mod(v.rf_wheel_phase + q.delta_time * q.property('railflow:speed') / 2.93, 1);",
+              'v.rf_wheel_spin = 360 * v.rf_wheel_phase;',
+              ...(isMotor ? ["v.rf_pant_up = q.property('railflow:pantograph_up');"] : []),
+            ],
+            animate: Object.keys(animations),
+          },
+        },
+      },
+    };
+  }
   const doorwayCount = Math.max(1, layout.parsed.doorways.length || 1);
   const doorsAnim = `animation.${ns}.${local}.doors`;
   const wheelsAnim = `animation.${ns}.${local}.wheels`;
@@ -1905,7 +2168,26 @@ export function buildProject(rawConfig, uuids = createUuids(), options = {}) {
   }
   const doorsAnim = buildDoorsAnimation(cfg, layout, mapping);
   const wheelsAnim = buildWheelsAnimation(cfg, layout, mapping);
-  const animationFiles = { doors: true, wheels: Boolean(wheelsAnim) };
+  const ed4mMode = cfg.consistMode === 'ed4m' && !meta.road;
+  const pantographBone = ed4mMode ? mapping.ed4m_pantograph : '';
+  const pantographAnim = pantographBone
+    ? {
+        format_version: '1.10.0',
+        animations: {
+          [`animation.${ns}.${local}.pantograph`]: {
+            loop: true,
+            bones: {
+              [pantographBone]: { scale: [1, '0.18 + 0.82 * v.rf_pant_up', 1] },
+            },
+          },
+        },
+      }
+    : null;
+  const animationFiles = {
+    doors: true,
+    wheels: Boolean(wheelsAnim),
+    pantograph: Boolean(pantographAnim),
+  };
   const definition = meta.road ? buildBusDefinition(cfg, layout) : buildTrainDefinition(cfg, layout);
   if (errors.length === 0 && layout.parsed.ok) {
     // keep registration validated by the real generators via tests
@@ -1917,7 +2199,9 @@ export function buildProject(rawConfig, uuids = createUuids(), options = {}) {
     const roleLocal = role.id.split(':')[1];
     addFile(
       files, 'bp', `entities/${roleLocal}.json`,
-      jsonText(meta.road ? buildBusBehaviorEntity(cfg, layout, role.id) : buildTrainBehaviorEntity(cfg, layout, role.id)) + '\n',
+      jsonText(meta.road
+        ? buildBusBehaviorEntity(cfg, layout, role.id)
+        : buildTrainBehaviorEntity(cfg, layout, role.id, role.role)) + '\n',
     );
   }
   addFile(files, 'bp', 'scripts/main.js', buildScript(cfg, definition, modelUploaded));
@@ -1926,7 +2210,7 @@ export function buildProject(rawConfig, uuids = createUuids(), options = {}) {
   addFile(files, 'rp', 'manifest.json', jsonText(manifestObject(cfg, meta, 'rp', uuids)) + '\n');
   for (const role of roles) {
     const roleLocal = role.id.split(':')[1];
-    addFile(files, 'rp', `entity/${roleLocal}.entity.json`, jsonText(buildClientEntity(cfg, layout, animationFiles, role.id)) + '\n');
+    addFile(files, 'rp', `entity/${roleLocal}.entity.json`, jsonText(buildClientEntity(cfg, layout, animationFiles, role.id, role.role)) + '\n');
   }
   addFile(files, 'rp', `models/entity/${local}.geo.json`, JSON.stringify(geometry) + '\n');
   addFile(files, 'rp', `animations/${local}.animation.json`, JSON.stringify({
@@ -1934,6 +2218,7 @@ export function buildProject(rawConfig, uuids = createUuids(), options = {}) {
     animations: {
       ...doorsAnim.animations,
       ...(wheelsAnim ? wheelsAnim.animations : {}),
+      ...(pantographAnim ? pantographAnim.animations : {}),
     },
   }, null, 2) + '\n');
   const textureBytes = options.modelTexture ?? buildTexturePng(cfg);
@@ -1967,8 +2252,30 @@ export function buildProject(rawConfig, uuids = createUuids(), options = {}) {
 }
 
 /** Every animated bone transform at progress 0..1 for the WebGL preview. */
-export function previewBoneTransforms(cfg, layout, mapping, open, articulationAngle = 0) {
+export function previewBoneTransforms(cfg, layout, mapping, open, articulationAngle = 0, pantUp = 1) {
   const out = {};
+  if (cfg.consistMode === 'ed4m' && !layout.meta.road) {
+    const p = clamp(open, 0, 1);
+    const outX = cfg.trainEd4mPlug * clamp(p / 0.3, 0, 1);
+    const slide = cfg.trainEd4mTravel * clamp((p - 0.3) / 0.7, 0, 1);
+    const put = (logical, position) => {
+      const name = mapping[logical];
+      if (name) out[name] = { rotation: [0, 0, 0], position };
+    };
+    put('ed4m_door_left_p', [16 * outX, 0, 16 * slide]);
+    put('ed4m_door_left_n', [16 * outX, 0, -16 * slide]);
+    put('ed4m_door_right_p', [-16 * outX, 0, 16 * slide]);
+    put('ed4m_door_right_n', [-16 * outX, 0, -16 * slide]);
+    const pant = mapping.ed4m_pantograph;
+    if (pant) {
+      out[pant] = {
+        rotation: [0, 0, 0],
+        position: [0, 0, 0],
+        scale: [1, 0.18 + 0.82 * clamp(pantUp, 0, 1), 1],
+      };
+    }
+    return out;
+  }
   if (cfg.articulated && mapping.articulation) {
     out[mapping.articulation] = {
       rotation: [0, articulationAngle, 0],
