@@ -17,6 +17,10 @@ varying vec2 vUv;
 void main() {
   vec4 world = uBone * vec4(aPos, 1.0);
   gl_Position = uViewProj * world;
+  // Bedrock geometry is authored in a left-handed model frame (nose -Z, right
+  // flank -X). A right-handed GL camera shows it mirrored, so flip clip-space
+  // X to match what the game displays (doors on the right stay on the right).
+  gl_Position.x = -gl_Position.x;
   vNormal = mat3(uBone) * aNormal;
   vUv = aUv;
 }`;
@@ -35,7 +39,7 @@ void main() {
 const LINE_VERT = `
 attribute vec3 aPos;
 uniform mat4 uViewProj;
-void main() { gl_Position = uViewProj * vec4(aPos, 1.0); }`;
+void main() { gl_Position = uViewProj * vec4(aPos, 1.0); gl_Position.x = -gl_Position.x; }`;
 const LINE_FRAG = `
 precision mediump float;
 uniform vec4 uColor;
@@ -265,6 +269,10 @@ function parseGeometry(geometry) {
   return { bones, boneIndex, meshes, bounds, textureWidth: texW, textureHeight: texH };
 }
 
+// After the clip-space X mirror, -145° looks at the front-right quarter of a
+// RailFlow model: the right flank with its doors and the nose/cab are visible.
+const DEFAULT_YAW = -145;
+
 export class ModelRenderer3D {
   constructor(canvas) {
     this.canvas = canvas;
@@ -280,7 +288,7 @@ export class ModelRenderer3D {
     this.bounds = null;
     this.target = [0, 0, 0];
     this.radius = 16;
-    this.yaw = -35;
+    this.yaw = DEFAULT_YAW;
     this.pitch = 18;
     this.zoom = 1;
     this.collisionBox = null;
@@ -462,7 +470,7 @@ export class ModelRenderer3D {
   }
 
   resetCamera() {
-    this.yaw = -35;
+    this.yaw = DEFAULT_YAW;
     this.pitch = 18;
     this.zoom = 1;
   }

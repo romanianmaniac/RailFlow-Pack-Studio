@@ -14,6 +14,7 @@ import {
   fileText,
   geometryBoneNames,
   geometryStats,
+  inferDoorSide,
   makeZip,
   parseGeoJsonText,
   previewBoneTransforms,
@@ -70,6 +71,7 @@ const GUIDE_STEPS = [
     title: '1. Загрузите модель и проверьте кости',
     html: `<p>Нажмите <b>«Модель Bedrock (.geo.json)»</b> и выберите свою модель (можно сразу и текстуру <code>.png</code>). Габариты подставятся из её bounding box.</p>
       <p>В блоке <b>«Кости анимации модели»</b> студия сама найдёт кости по именам <code>door_rN_a/b</code>, <code>wheel_fl/fr/bl/br</code>, <code>pole_l/r</code>, <code>articulation</code>. Если в вашей модели имена другие — выберите нужные кости в выпадающих списках.</p>
+      <p>Если все дверные кости модели лежат на одном борту (как у Tatra KT4SU или LiAZ-5292), студия сама переключит поле <b>«Борт»</b> на нужный — правый или левый, чтобы не осталось несопоставленных костей.</p>
       <div class="guide-tip">Без загрузки модели студия сделает автоматическую заготовку — удобно, чтобы сначала проверить пак в игре.</div>`,
   },
   {
@@ -87,7 +89,7 @@ const GUIDE_STEPS = [
     tab: 'preview',
     target: '#cardPreview',
     title: '3. 3D-превью: анимации, гармошка и рельсы',
-    html: `<p>Справа крутится ваша модель: двери, колёса и штанги анимируются по тем же формулам, что уйдут в пак. Потяните модель мышью/пальцем, чтобы осмотреть её, колесо/щипок — масштаб.</p>
+    html: `<p>Справа — ваша модель в той же ориентации, что и в игре: нос вперёд, правый борт с дверями справа; двери, колёса и штанги анимируются по тем же формулам, что уйдут в пак. Потяните модель мышью/пальцем, чтобы осмотреть её, колесо/щипок — масштаб.</p>
       <ul>
         <li><b>Пауза / Открыть / Закрыть</b> и ползунок — проверить анимацию дверей.</li>
         <li>Для сочленённого автобуса появится ползунок <b>«Гармошка»</b>.</li>
@@ -727,6 +729,14 @@ function wireEvents() {
     $('#modelInfo').textContent = `Загружено: ${file.name} · костей ${st.bones}, кубов ${st.cubes}, полигонов ${st.polys}${st.bounds ? ` · ${numRound(st.bounds.size[0])}×${numRound(st.bounds.size[1])}×${numRound(st.bounds.size[2])} бл.` : ''}`;
     $('#applyModelDims').disabled = false;
     $('#clearModel').disabled = false;
+    // A one-sided prototype (Tatra, LiAZ, ...) only carries door bones on its
+    // real flank. Pick it automatically so a fresh "both" tram preset does
+    // not leave half the door bones unmapped and fold the wrong side.
+    const inferredSide = inferDoorSide(parsed.geometry);
+    if (inferredSide && state.config.doorSide !== inferredSide) {
+      state.config.doorSide = inferredSide;
+      setFieldValue('data-field', 'doorSide', inferredSide);
+    }
     applyModelDimensions();
     toast('Модель загружена — кости сопоставлены');
   });

@@ -751,7 +751,10 @@ export function unitMotion(cfg, layout, unit, open) {
   if (unit.folding) {
     const inwardSign = cfg.inward ? 1 : -1;
     const outerAngle = 90 * unit.xIn * unit.hingeDir * inwardSign * cfg.fold;
-    const innerAngle = 180 * cfg.fold;
+    // The inner leaf folds back relative to its hinge. It must follow the
+    // hinge direction too: A leaves (+hinge) fold one way, B leaves (-hinge)
+    // the other, exactly like the real Tatra / ZiU folding kinematics.
+    const innerAngle = -2 * outerAngle;
     return {
       outer: { rotY: p * outerAngle, posX: 0, posZ: 0 },
       inner: unit.needsInner ? { rotY: p * innerAngle } : null,
@@ -781,7 +784,7 @@ function unitExpressions(cfg, layout, unit) {
   if (unit.folding) {
     const inwardSign = cfg.inward ? 1 : -1;
     const outerAngle = 90 * unit.xIn * unit.hingeDir * inwardSign * cfg.fold;
-    const innerAngle = 180 * cfg.fold;
+    const innerAngle = -2 * outerAngle;
     const outer = { rotation: [0, `${v} * ${round(outerAngle, 3)}`, 0] };
     const inner = unit.needsInner ? { rotation: [0, `${v} * ${round(innerAngle, 3)}`, 0] } : null;
     return { outer, inner };
@@ -877,6 +880,36 @@ export function geometryBoneNames(geometry) {
   const main = geometryMain(geometry);
   if (!main || !Array.isArray(main.bones)) return [];
   return main.bones.map((b) => b.name).filter((n) => typeof n === 'string');
+}
+
+/**
+ * Guess which flank an uploaded model's doors sit on. RailFlow/Bedrock models
+ * are authored with the nose at -Z: right side = -X, left side = +X. Only a
+ * model whose door bones (or door meshes, when a pivot is centred) are all on
+ * one flank returns that side; mixed/centred returns null.
+ */
+export function inferDoorSide(geometry) {
+  const main = geometryMain(geometry);
+  if (!main || !Array.isArray(main.bones)) return null;
+  let left = 0, right = 0;
+  for (const bone of main.bones) {
+    const name = typeof bone?.name === 'string' ? bone.name : '';
+    if (!/^door/i.test(name)) continue;
+    let x = Array.isArray(bone.pivot) ? Number(bone.pivot[0]) : NaN;
+    if ((!Number.isFinite(x) || Math.abs(x) < 1) && Array.isArray(bone.poly_mesh?.positions)) {
+      const positions = bone.poly_mesh.positions;
+      let sum = 0, count = 0;
+      for (const p of positions) {
+        if (Array.isArray(p) && Number.isFinite(Number(p[0]))) { sum += Number(p[0]); count += 1; }
+      }
+      if (count > 0) x = sum / count;
+    }
+    if (!Number.isFinite(x) || Math.abs(x) < 1) continue;
+    if (x < 0) right += 1; else left += 1;
+  }
+  if (right > 0 && left === 0) return 'right';
+  if (left > 0 && right === 0) return 'left';
+  return null;
 }
 
 export function geometryStats(geometry) {
